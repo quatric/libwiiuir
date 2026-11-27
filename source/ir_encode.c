@@ -90,6 +90,7 @@ static void manchester(tbuf *b, uint32_t value, int len, uint32_t half, bool rc6
 }
 
 static bool rc5_toggle, rc6_toggle;
+static bool repeating; /* IR_SendRepeat: use the toggle bit of the last send again */
 
 static const char *const names[IR_PROTO_COUNT] = {
     "NEC", "NECext", "NEC42", "NEC42ext", "Samsung32", "RC5", "RC5X", "RC6",
@@ -180,9 +181,11 @@ size_t IR_Encode(const ir_signal *s, uint32_t *out, size_t max,
          * Flipper stores RC5X commands without bit 6, so RC5X always clears the field. */
         bool field = s->protocol == IR_PROTO_RC5 && !(c & 0x40);
         freq = 36000;
-        manchester(&b, 1u << 13 | field << 12 | rc5_toggle << 11 | (a & 0x1F) << 6 | (c & 0x3F), 14, 889, false);
+        bool toggle = repeating ? !rc5_toggle : rc5_toggle;
+        manchester(&b, 1u << 13 | field << 12 | toggle << 11 | (a & 0x1F) << 6 | (c & 0x3F), 14, 889, false);
         put(&b, false, 27000);
-        rc5_toggle = !rc5_toggle;
+        if (!repeating)
+            rc5_toggle = !rc5_toggle;
         break;
     }
     case IR_PROTO_RC6:
@@ -191,10 +194,11 @@ size_t IR_Encode(const ir_signal *s, uint32_t *out, size_t max,
         put(&b, true, 2666);
         put(&b, false, 889);
         manchester(&b, 0x8, 4, 444, true);
-        manchester(&b, rc6_toggle, 1, 889, true);
+        manchester(&b, repeating ? !rc6_toggle : rc6_toggle, 1, 889, true);
         manchester(&b, (a & 0xFF) << 8 | (c & 0xFF), 16, 444, true);
         put(&b, false, 27000);
-        rc6_toggle = !rc6_toggle;
+        if (!repeating)
+            rc6_toggle = !rc6_toggle;
         break;
     case IR_PROTO_RAW:
         if (!s->timings)
@@ -248,6 +252,14 @@ int IR_Send(const ir_signal *signal)
     float duty;
     size_t n = IR_Encode(signal, t, IR_MAX_TIMINGS, &freq, &duty);
     return n ? IR_SendTimings(freq, duty, t, n) : -1;
+}
+
+int IR_SendRepeat(const ir_signal *signal)
+{
+    repeating = true;
+    int ret = IR_Send(signal);
+    repeating = false;
+    return ret;
 }
 
 int IR_SendCode(ir_protocol protocol, uint32_t address, uint32_t command)

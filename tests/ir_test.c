@@ -211,6 +211,85 @@ int main(int argc, char **argv)
     assert(IR_ProtocolFromName("necext") == IR_PROTO_NECEXT && IR_ProtocolFromName("x") == -1);
     assert(IR_SendCode(IR_PROTO_SIRC15, 0x1A, 0x15) == 0 && sent_freq == 40000);
 
+    /* RC5 held down: the same toggle bit as the press before it */
+    ir_signal rc5 = {.protocol = IR_PROTO_RC5, .command = 0x0C};
+    n = IR_Encode(&rc5, t, IR_MAX_TIMINGS, NULL, NULL);
+    halves(0, n - 1, 889, true, lv, 128);
+    bool first = !lv[4] && lv[5];
+    assert(IR_SendRepeat(&rc5) == 0 && IR_SendRepeat(&rc5) == 0);
+    n = IR_Encode(&rc5, t, IR_MAX_TIMINGS, NULL, NULL); /* a new press flips it */
+    halves(0, n - 1, 889, true, lv, 128);
+    assert((!lv[4] && lv[5]) != first); /* press, repeat, repeat (same toggle), then a new press flips it */
+
+    /* irdb.xml: WiiIR's schema, the three <Data> forms, entities, comments, a second file */
+    const char *xml =
+        "<?xml version=\"1.0\"?>\n<!-- a comment with <DeviceEntry> in it -->\n<Manufacturers>\n"
+        " <Manufacturer name=\"B&amp;O\" deviceCategories=\"TVs\"><DeviceList>\n"
+        "  <DeviceEntry name=\"Beo &lt;4&gt;\" category=\"TVs\">\n"
+        "   <ButtonEntry name=\"Power\"><Maps/><Data>NECext:0x7F00,0xEA15</Data></ButtonEntry>\n"
+        "   <ButtonEntry name='Vol_up'><Data frequency=\"36000\" duty=\"0.25\">9000 4500\n 560</Data></ButtonEntry>\n"
+        "   <ButtonEntry name=\"Mute\"><Data>RAW:0000 006C 0002 0000 0157 00AC 0015 0016</Data></ButtonEntry>\n"
+        "   <ButtonEntry name=\"Old\"><Data>NEC:4,8</Data></ButtonEntry>\n"
+        "   <ButtonEntry name=\"Bad\"><Data>Nope:1,2</Data></ButtonEntry>\n"
+        "  </DeviceEntry>\n"
+        "  <DeviceEntry name=\"Empty\" category=\"TVs\"/>\n"
+        " </DeviceList></Manufacturer>\n"
+        " <Manufacturer name=\"Sony\"><DeviceList><DeviceEntry name=\"RM\" category=\"tvs\">"
+        "<ButtonEntry name=\"Power\"><Data>SIRC:1,21</Data></ButtonEntry></DeviceEntry></DeviceList></Manufacturer>\n"
+        "</Manufacturers>\n";
+    const char *custom = "<Manufacturers><Manufacturer name=\"Mine\"><DeviceList>"
+                         "<DeviceEntry name=\"Lamp\" category=\"LED_Lighting\">"
+                         "<ButtonEntry name=\"On\"><Data>NEC:0,64</Data></ButtonEntry>"
+                         "</DeviceEntry></DeviceList></Manufacturer></Manufacturers>";
+    FILE *xf = fopen("build/test_irdb.xml", "w");
+    fputs(xml, xf);
+    fclose(xf);
+    xf = fopen("build/test_custom.xml", "w");
+    fputs(custom, xf);
+    fclose(xf);
+
+    ir_db db = {0};
+    assert(IR_DbAdd(&db, "build/test_irdb.xml") == 0 && db.count == 2);
+    assert(IR_DbAdd(&db, "build/test_custom.xml") == 0 && db.count == 3 && db.file_count == 2);
+    assert(IR_DbAdd(&db, "build/nonexistent.xml") == -1 && db.count == 3);
+    assert(!strcmp(db.devices[0].manufacturer, "B&O") && !strcmp(db.devices[0].name, "Beo <4>"));
+    assert(db.devices[0].buttons == 5 && db.devices[0].category == db.devices[1].category); /* "TVs" = "tvs" */
+    int beo = IR_DbFind(&db, "tvs", "b&o", "BEO <4>");
+    assert(beo == 0 && IR_DbFind(&db, NULL, NULL, "Lamp") == 2 && IR_DbFind(&db, "ACs", NULL, "Lamp") == -1);
+
+    assert(IR_DbLoad(&db, beo, &r) == 0 && r.count == 4); /* "Bad" is left out */
+    s = IR_FindSignal(&r, "Power");
+    assert(s->protocol == IR_PROTO_NECEXT && s->address == 0x7F00 && s->command == 0xEA15);
+    s = IR_FindSignal(&r, "Vol_up");
+    assert(s->protocol == IR_PROTO_RAW && s->count == 3 && s->timings[2] == 560 && s->frequency == 36000 &&
+           s->duty_cycle == 0.25f);
+    s = IR_FindSignal(&r, "Mute");
+    assert(s->protocol == IR_PROTO_RAW && s->count == 4 && s->frequency > 38300 && s->timings[0] > 8900);
+    s = IR_FindSignal(&r, "Old");
+    assert(s->protocol == IR_PROTO_NEC && s->address == 4 && s->command == 8);
+    IR_FreeRemote(&r);
+    assert(IR_DbLoad(&db, 2, &r) == 0 && r.count == 1 && r.signals[0].command == 64);
+    IR_FreeRemote(&r);
+    assert(IR_DbLoad(&db, 3, &r) == -1);
+    IR_DbFree(&db);
+
+    /* build/ir_test irdb.xml [more.xml]: load every device, button counts must match */
+    if (argc > 1 && strstr(argv[1], ".xml")) {
+        ir_db all = {0};
+        size_t buttons = 0, bad = 0;
+        for (int i = 1; i < argc; i++)
+            assert(IR_DbAdd(&all, argv[i]) == 0);
+        for (size_t i = 0; i < all.count; i++) {
+            if (IR_DbLoad(&all, i, &r) || r.count != all.devices[i].buttons)
+                bad++;
+            buttons += r.count;
+            IR_FreeRemote(&r);
+        }
+        printf("%zu devices, %zu buttons, %zu not matching\n", all.count, buttons, bad);
+        IR_DbFree(&all);
+        return bad != 0;
+    }
+
     if (argc > 1) {
         nftw(argv[1], each_file, 16, FTW_PHYS);
         printf("%d files, %d signals, %d not encodable, %d with no marks\n", files, signals, failed, dark);

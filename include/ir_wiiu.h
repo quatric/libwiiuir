@@ -83,9 +83,52 @@ void IR_FreeRemote(ir_remote *remote);
 /* Case-insensitive name lookup; NULL when absent. */
 const ir_signal *IR_FindSignal(const ir_remote *remote, const char *name);
 
+/* ---- irdb.xml: remotes by manufacturer and category ----
+ * WiiIR's schema, with Flipper's full address and command and raw captures
+ * kept in microseconds. tools/irdb_xml.c writes it from Flipper-IRDB; more
+ * devices and buttons can be added by hand:
+ *
+ * <Manufacturers>
+ *   <Manufacturer name="Samsung"><DeviceList>
+ *     <DeviceEntry name="UE40" category="TVs">
+ *       <ButtonEntry name="Power"><Data>NECext:0x7F00,0xEA15</Data></ButtonEntry>
+ *       <ButtonEntry name="Vol_up"><Data frequency="38000" duty="0.33">9000 4500 560 ...</Data></ButtonEntry>
+ *       <ButtonEntry name="Mute"><Data>RAW:0000 006C 0022 0002 ...</Data></ButtonEntry>  (Pronto)
+ *
+ * Opening a file only indexes its devices; IR_DbLoad reads one at a time. */
+typedef struct {
+    const char *manufacturer, *category, *name;
+    uint32_t buttons;
+    int file;               /* which IR_DbAdd file */
+    long start, end;        /* where its <DeviceEntry> is in that file */
+} ir_db_device;
+
+#define IR_DB_MAX_FILES 4
+typedef struct {
+    char *files[IR_DB_MAX_FILES];
+    int file_count;
+    ir_db_device *devices;
+    size_t count;
+    char **owned;           /* every string above, freed by IR_DbFree */
+    size_t owned_count;
+} ir_db;
+
+/* Adds a file's devices to `db` (zero it first). Call again for, say, a
+ * custom file next to the shipped one. Returns 0, or -1 when it cannot be
+ * read or holds no device. */
+int IR_DbAdd(ir_db *db, const char *path);
+void IR_DbFree(ir_db *db);
+/* Reads device `index`'s buttons. Returns 0 or -1. */
+int IR_DbLoad(const ir_db *db, size_t index, ir_remote *remote);
+/* The first device with these names (case-insensitive), or -1. */
+int IR_DbFind(const ir_db *db, const char *category, const char *manufacturer, const char *name);
+
 /* Transmit. All return 0 on success, negative on error, and block until the
  * code (and its trailing gap) has been sent. */
 int IR_Send(const ir_signal *signal);
+/* The same code again while its button is held: RC5 and RC6 keep the toggle
+ * bit of the last send, so the device sees one long press. */
+int IR_SendRepeat(const ir_signal *signal);
 int IR_SendCode(ir_protocol protocol, uint32_t address, uint32_t command);
 int IR_SendPronto(const uint16_t *pronto, size_t length);
 int IR_SendTimings(uint32_t frequency, float duty_cycle,

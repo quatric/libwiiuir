@@ -1,4 +1,4 @@
-ifneq ($(MAKECMDGOALS),test)
+ifeq ($(filter test irdb,$(MAKECMDGOALS)),)
 ifeq ($(strip $(DEVKITPRO)),)
 $(error "Please set DEVKITPRO in your environment. export DEVKITPRO=<path to>/devkitPro")
 endif
@@ -43,10 +43,18 @@ clean:
 test:
 	@mkdir -p build-test
 	cc -Wall -Wextra -fsanitize=address,undefined -Iinclude -Isource tests/ir_test.c \
-	   source/ir_encode.c source/ir_file.c -o build-test/ir_test
+	   source/ir_encode.c source/ir_file.c source/ir_db.c -o build-test/ir_test
 	cc -Wall -Wextra -fsanitize=address,undefined -Iinclude -Isource tests/sir_test.c \
 	   source/ir_sir.c -o build-test/sir_test
-	build-test/ir_test
+	mkdir -p build && build-test/ir_test
 	build-test/sir_test
 
-.PHONY: all install clean test
+# irdb.xml from a Flipper-IRDB checkout: make irdb IRDB=path/to/Flipper-IRDB
+IRDB ?= Flipper-IRDB
+irdb:
+	@mkdir -p build-test
+	cc -O2 -Wall -Wextra -Iinclude -Isource tools/irdb_xml.c source/ir_encode.c source/ir_file.c -o build-test/irdb_xml
+	build-test/irdb_xml "$(IRDB)" irdb.xml "$$(git -C "$(IRDB)" log -1 --format='commit %h, %cs' 2>/dev/null)"
+	build-test/irdb_xml --converted "$(IRDB)" irdb_converted.xml "$$(git -C "$(IRDB)" log -1 --format='commit %h, %cs, _Converted_' 2>/dev/null)"
+
+.PHONY: all install clean test irdb
