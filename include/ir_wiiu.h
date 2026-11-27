@@ -83,11 +83,17 @@ void IR_FreeRemote(ir_remote *remote);
 /* Case-insensitive name lookup; NULL when absent. */
 const ir_signal *IR_FindSignal(const ir_remote *remote, const char *name);
 
-/* ---- irdb.xml: remotes by manufacturer and category ----
- * WiiIR's schema, with Flipper's full address and command and raw captures
- * kept in microseconds. tools/irdb_xml.c writes it from Flipper-IRDB; more
- * devices and buttons can be added by hand:
+/* ---- The device database: remotes by manufacturer and category ----
+ * IR_DbAdd takes two kinds of file:
  *
+ * irdb.dat (tools/irdb_dat.c writes it from Flipper-IRDB): an index, then
+ * every device as zlib-compressed Flipper .ir text. Big-endian:
+ *   "IRDB", u32 version (1), u32 devices, u32 string bytes
+ *   per device: u32 manufacturer, category, name (string offsets), buttons,
+ *               data offset (from the file start), packed size, text size
+ *   the strings (NUL-terminated), then the zlib streams
+ *
+ * irdb.xml (WiiIR's schema), for adding remotes by hand (irdb_custom.xml):
  * <Manufacturers>
  *   <Manufacturer name="Samsung"><DeviceList>
  *     <DeviceEntry name="UE40" category="TVs">
@@ -100,7 +106,9 @@ typedef struct {
     const char *manufacturer, *category, *name;
     uint32_t buttons;
     int file;               /* which IR_DbAdd file */
-    long start, end;        /* where its <DeviceEntry> is in that file */
+    int format;             /* 0 irdb.xml, 1 irdb.dat */
+    long start, end;        /* where the device is in that file */
+    uint32_t size;          /* irdb.dat: its text unpacked */
 } ir_db_device;
 
 #define IR_DB_MAX_FILES 4

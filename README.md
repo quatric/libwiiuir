@@ -47,7 +47,7 @@ git submodule add https://github.com/quatric/libwiiuir.git libwiiuir
 ```
 
 then build it from your Makefile (`$(MAKE) -C libwiiuir`) and add
-`-Ilibwiiuir/include` to your includes, `-Llibwiiuir/lib -lwiiuir` to your libs.
+`-Ilibwiiuir/include` to your includes, `-Llibwiiuir/lib -lwiiuir -lz` to your libs.
 
 ## Use
 
@@ -69,13 +69,25 @@ With [libwiiuinput](https://github.com/quatric/libwiiuinput), map
 `IR_Send*` blocks until the code has been sent and returns 0, or a negative
 value. It uses one set of buffers: send from one thread.
 
-`source/ir_encode.c`, `source/ir_file.c`, `source/ir_db.c`, `tools/irdb_xml.c` and `tests/ir_test.c` are the same
+`source/ir_encode.c`, `source/ir_file.c`, `source/ir_db.c`, `tools/irdb_dat.c` and `tests/ir_test.c` are the same
 files as in libwiiir; change them in both.
 
-## The device database (irdb.xml)
+## The device database (irdb.dat)
 
-Flipper-IRDB (CC0) as XML in WiiIR's schema, so devices and buttons can be
-added by hand:
+All of [Flipper-IRDB](https://github.com/Lucaslhm/Flipper-IRDB) (CC0), its
+`_Converted_` folder included, in one file: 8,901 devices, about 5.4 MB.
+
+```sh
+make irdb IRDB=path/to/Flipper-IRDB     # writes irdb.dat
+```
+
+`irdb.dat` is an index (manufacturer, category, name and button count of each
+device) followed by every device as zlib-compressed Flipper `.ir` text;
+`ir_wiiu.h` gives the layout. Address, command and raw timings are kept exactly
+as Flipper-IRDB has them. Reading it needs zlib (`-lz`).
+
+Remotes can also be added by hand in an XML file in WiiIR's schema, loaded next
+to `irdb.dat`:
 
 ```xml
 <Manufacturers>
@@ -91,19 +103,11 @@ added by hand:
 
 `<Data>` is `Protocol:address,command` (Flipper's values, decimal or `0x`
 hex), raw timings in microseconds with a `frequency` (and `duty`), or
-`RAW:` with Pronto hex. Address, command and raw timings are kept exactly as
-Flipper-IRDB has them.
-
-```sh
-make irdb IRDB=path/to/Flipper-IRDB
-```
-
-This writes `irdb.xml` (Flipper-IRDB's own folders: 1,957 devices, 7.5 MB) and
-`irdb_converted.xml` (its `_Converted_` folder: 6,944 more devices, 60 MB).
+`RAW:` with Pronto hex.
 
 ```c
 ir_db db = {0};
-IR_DbAdd(&db, "fs:/vol/external01/wiiu/apps/MyApp/irdb.xml");
+IR_DbAdd(&db, "fs:/vol/external01/wiiu/apps/MyApp/irdb.dat");
 IR_DbAdd(&db, "fs:/vol/external01/wiiu/apps/MyApp/irdb_custom.xml");  /* your own, kept across updates */
 
 int tv = IR_DbFind(&db, "TVs", "Samsung", "Samsung_BN59-01175N");

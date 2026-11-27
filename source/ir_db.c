@@ -1,5 +1,6 @@
 /*
- * irdb.xml: WiiIR's device database schema, read one device at a time.
+ * The device database (irdb.dat, or irdb.xml in WiiIR's schema), read one
+ * device at a time.
  * Shared, unchanged, between libwiiir and libwiiuir.
  *
  * Based on WiiIR by Dakota Thorpe, used with permission.
@@ -12,6 +13,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+
+#include <zlib.h>
 
 #include "ir_platform.h"
 
@@ -189,18 +192,79 @@ static bool attr(const char *tag, const char *key, char *out, size_t size)
     }
 }
 
-static char *own(ir_db *db, const char *s)
+/* `p` (malloc'd) is freed by IR_DbFree; NULL if it cannot be kept. */
+static char *keep(ir_db *db, char *p)
 {
-    if ((db->owned_count & (db->owned_count - 1)) == 0) { /* grow at powers of two */
+    if (p && (db->owned_count & (db->owned_count - 1)) == 0) { /* grow at powers of two */
         char **o = realloc(db->owned, (db->owned_count ? db->owned_count * 2 : 16) * sizeof *o);
         if (!o)
-            return NULL;
+            return free(p), NULL;
         db->owned = o;
     }
-    char *copy = strdup(s);
-    if (copy)
-        db->owned[db->owned_count++] = copy;
-    return copy;
+    if (p)
+        db->owned[db->owned_count++] = p;
+    return p;
+}
+
+static char *own(ir_db *db, const char *s)
+{
+    return keep(db, strdup(s));
+}
+
+static uint32_t be32(const unsigned char *p)
+{
+    return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3];
+}
+
+#define DAT_RECORD 28
+
+/* irdb.dat's index (see ir_wii.h / ir_wiiu.h); `f` is past the magic. */
+static int add_dat(ir_db *db, FILE *f)
+{
+    unsigned char h[12];
+    if (fread(h, 1, sizeof h, f) != sizeof h || be32(h) != 1)
+        return -1;
+    uint32_t n = be32(h + 4), bytes = be32(h + 8);
+    if (!n || n > 1000000 || !bytes || bytes > (16u << 20))
+        return -1;
+    unsigned char *rec = malloc((size_t)n * DAT_RECORD);
+    char *strs = malloc(bytes + 1);
+    size_t cap = 64;
+    while (cap < db->count + n + 1) /* a power of two, as IR_DbAdd's XML reader grows it */
+        cap *= 2;
+    ir_db_device *d = rec && strs ? realloc(db->devices, cap * sizeof *d) : NULL;
+    if (d)
+        db->devices = d;
+    if (!d || fread(rec, DAT_RECORD, n, f) != n || fread(strs, 1, bytes, f) != bytes) {
+        free(rec);
+        free(strs);
+        return -1;
+    }
+    strs[bytes] = 0;
+    for (uint32_t i = 0; i < n; i++) {
+        const unsigned char *r = rec + (size_t)i * DAT_RECORD;
+        if (be32(r) >= bytes || be32(r + 4) >= bytes || be32(r + 8) >= bytes) {
+            free(rec);
+            free(strs);
+            return -1;
+        }
+        ir_db_device *e = &d[db->count + i];
+        memset(e, 0, sizeof *e);
+        e->manufacturer = strs + be32(r);
+        e->category = strs + be32(r + 4);
+        e->name = strs + be32(r + 8);
+        e->buttons = be32(r + 12);
+        e->file = db->file_count;
+        e->format = 1;
+        e->start = be32(r + 16);
+        e->end = e->start + (long)be32(r + 20);
+        e->size = be32(r + 24);
+    }
+    free(rec);
+    if (!keep(db, strs))
+        return -1;
+    db->count += n;
+    return 0;
 }
 
 int IR_DbAdd(ir_db *db, const char *path)
@@ -210,6 +274,16 @@ int IR_DbAdd(ir_db *db, const char *path)
     FILE *f = fopen(path, "rb");
     if (!f)
         return -1;
+    char magic[4];
+    if (fread(magic, 1, 4, f) == 4 && !memcmp(magic, "IRDB", 4)) {
+        int ret = add_dat(db, f);
+        fclose(f);
+        if (ret || !(db->files[db->file_count] = strdup(path)))
+            return -1;
+        db->file_count++;
+        return 0;
+    }
+    rewind(f);
     reader r = {f, malloc(CHUNK), 0, 0, 0};
     if (!r.buf) {
         fclose(f);
@@ -384,7 +458,7 @@ int IR_DbLoad(const ir_db *db, size_t index, ir_remote *remote)
         return -1;
     const ir_db_device *d = &db->devices[index];
     long size = d->end - d->start;
-    if (size <= 0 || size > DEVICE_MAX)
+    if (size <= 0 || size > DEVICE_MAX || (d->format == 1 && (!d->size || d->size > DEVICE_MAX)))
         return -1;
     FILE *f = fopen(db->files[d->file], "rb");
     char *data = f ? malloc(size) : NULL;
@@ -394,6 +468,17 @@ int IR_DbLoad(const ir_db *db, size_t index, ir_remote *remote)
     if (!ok) {
         free(data);
         return -1;
+    }
+    if (d->format == 1) { /* irdb.dat: Flipper .ir text, deflated */
+        uLongf len = d->size;
+        char *text = malloc(len + 1);
+        ok = text && uncompress((Bytef *)text, &len, (const Bytef *)data, size) == Z_OK && len == d->size;
+        free(data);
+        if (ok)
+            text[len] = 0;
+        int ret = ok ? IR_ParseRemote(text, remote) : -1;
+        free(text);
+        return ret;
     }
 
     reader r = {NULL, data, size, 0, d->start};

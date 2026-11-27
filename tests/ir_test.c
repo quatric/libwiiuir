@@ -9,6 +9,7 @@
  */
 #define _XOPEN_SOURCE 700
 #include <assert.h>
+#include <zlib.h>
 #include <ftw.h>
 #include <stdio.h>
 #include <string.h>
@@ -273,8 +274,44 @@ int main(int argc, char **argv)
     assert(IR_DbLoad(&db, 3, &r) == -1);
     IR_DbFree(&db);
 
-    /* build/ir_test irdb.xml [more.xml]: load every device, button counts must match */
-    if (argc > 1 && strstr(argv[1], ".xml")) {
+    /* irdb.dat: one device, then an XML file on top; a cut-off copy is refused */
+    {
+        const char *ir = "name: Power\ntype: parsed\nprotocol: NEC\naddress: 04 00 00 00\ncommand: 08 00 00 00\n"
+                         "name: Mute\ntype: raw\nfrequency: 38000\nduty_cycle: 0.33\ndata: 9000 4500 560\n";
+        unsigned char z[256];
+        uLongf zlen = sizeof z;
+        assert(compress2(z, &zlen, (const Bytef *)ir, strlen(ir), 9) == Z_OK);
+        const char strs[] = "Sony\0TVs\0KDL";
+        unsigned char head[16 + 28];
+        uint32_t v[11] = {1, 1, sizeof strs, 0, 5, 9, 2, sizeof head + sizeof strs, zlen, strlen(ir)};
+        memcpy(head, "IRDB", 4);
+        for (int i = 0; i < 10; i++)
+            for (int b = 0; b < 4; b++)
+                head[4 + i * 4 + b] = v[i] >> (24 - 8 * b);
+        FILE *df = fopen("build/test_irdb.dat", "wb");
+        fwrite(head, 1, sizeof head, df);
+        fwrite(strs, 1, sizeof strs, df);
+        fwrite(z, 1, zlen, df);
+        fclose(df);
+        df = fopen("build/test_cut.dat", "wb");
+        fwrite(head, 1, sizeof head, df);
+        fclose(df);
+
+        ir_db d = {0};
+        assert(IR_DbAdd(&d, "build/test_cut.dat") == -1 && d.count == 0);
+        assert(IR_DbAdd(&d, "build/test_irdb.dat") == 0 && d.count == 1 && d.devices[0].buttons == 2);
+        assert(IR_DbAdd(&d, "build/test_custom.xml") == 0 && d.count == 2);
+        assert(IR_DbFind(&d, "TVs", "Sony", "KDL") == 0);
+        assert(IR_DbLoad(&d, 0, &r) == 0 && r.count == 2 && r.signals[0].protocol == IR_PROTO_NEC &&
+               r.signals[0].command == 8 && r.signals[1].count == 3);
+        IR_FreeRemote(&r);
+        assert(IR_DbLoad(&d, 1, &r) == 0 && r.count == 1);
+        IR_FreeRemote(&r);
+        IR_DbFree(&d);
+    }
+
+    /* build/ir_test irdb.dat [more.xml]: load every device, button counts must match */
+    if (argc > 1 && (strstr(argv[1], ".xml") || strstr(argv[1], ".dat"))) {
         ir_db all = {0};
         size_t buttons = 0, bad = 0;
         for (int i = 1; i < argc; i++)
