@@ -138,11 +138,30 @@ static uint32_t str(buf *strs, const char *s, uint32_t *last)
     return at;
 }
 
-/* The remote as Flipper .ir text, the form IR_ParseRemote reads back. */
-static void ir_text(buf *t, const ir_remote *r)
+static bool same(const ir_signal *a, const ir_signal *b)
 {
+    if (strcmp(a->name, b->name) || a->protocol != b->protocol)
+        return false;
+    if (a->protocol != IR_PROTO_RAW)
+        return a->address == b->address && a->command == b->command;
+    return a->frequency == b->frequency && a->count == b->count &&
+           !memcmp(a->timings, b->timings, a->count * sizeof *a->timings);
+}
+
+/* The remote as Flipper .ir text, the form IR_ParseRemote reads back. A
+ * button listed twice with the same code is written once. Returns the
+ * buttons written. */
+static size_t ir_text(buf *t, const ir_remote *r)
+{
+    size_t written = 0;
     for (size_t s = 0; s < r->count; s++) {
         const ir_signal *g = &r->signals[s];
+        size_t j = 0;
+        while (j < s && !same(&r->signals[j], g))
+            j++;
+        if (j < s)
+            continue;
+        written++;
         putf(t, "name: %s\n", g->name);
         if (g->protocol == IR_PROTO_RAW) {
             putf(t, "type: raw\nfrequency: %u\nduty_cycle: %g\ndata:", (unsigned)g->frequency,
@@ -157,6 +176,7 @@ static void ir_text(buf *t, const ir_remote *r)
                  c & 255, c >> 8 & 255, c >> 16 & 255, c >> 24);
         }
     }
+    return written;
 }
 
 int main(int argc, char **argv)
@@ -180,7 +200,7 @@ int main(int argc, char **argv)
         if (IR_LoadRemote(list[k].path, &r))
             continue;
         text.len = 0;
-        ir_text(&text, &r);
+        size_t n = ir_text(&text, &r);
         uLongf packed = compressBound(text.len);
         unsigned char *z = malloc(packed);
         if (!z || compress2(z, &packed, text.p, text.len, 9) != Z_OK)
@@ -193,14 +213,14 @@ int main(int argc, char **argv)
             cat[ncat++] = str(&strs, list[k].category, NULL);
         put32(&index, c < ncat ? cat[c] : str(&strs, list[k].category, NULL));
         put32(&index, str(&strs, list[k].name, NULL));
-        put32(&index, r.count);
+        put32(&index, n);
         put32(&index, data.len); /* made absolute below */
         put32(&index, packed);
         put32(&index, text.len);
         put(&data, z, packed);
         free(z);
         devices++;
-        buttons += r.count;
+        buttons += n;
         IR_FreeRemote(&r);
     }
 
