@@ -1,4 +1,4 @@
-ifeq ($(filter test irdb,$(MAKECMDGOALS)),)
+ifeq ($(filter test irdb irdb-flipper,$(MAKECMDGOALS)),)
 ifeq ($(strip $(DEVKITPRO)),)
 $(error "Please set DEVKITPRO in your environment. export DEVKITPRO=<path to>/devkitPro")
 endif
@@ -49,11 +49,18 @@ test:
 	mkdir -p build && build-test/ir_test
 	build-test/sir_test
 
-# irdb.dat from a Flipper-IRDB checkout: make irdb IRDB=path/to/Flipper-IRDB
-IRDB ?= Flipper-IRDB
+# irdb.dat from a checkout of the Logitech Harmony IR archive
+# (https://github.com/pickysysadmin/logitech-harmony-ir-archive):
+#   make irdb HARMONY=path/to/logitech-harmony-ir-archive
+HARMONY ?= logitech-harmony-ir-archive
 irdb:
+	python3 tools/irdb_harmony.py "$(HARMONY)" irdb.dat
+
+# the older one, from a Flipper-IRDB checkout: make irdb-flipper IRDB=path/to/Flipper-IRDB
+IRDB ?= Flipper-IRDB
+irdb-flipper:
 	@mkdir -p build-test
 	cc -O2 -Wall -Wextra -Iinclude -Isource tools/irdb_dat.c source/ir_encode.c source/ir_file.c -lz -o build-test/irdb_dat
 	build-test/irdb_dat "$(IRDB)" irdb.dat
 
-.PHONY: all install clean test irdb
+.PHONY: all install clean test irdb irdb-flipper

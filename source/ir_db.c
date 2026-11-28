@@ -218,11 +218,106 @@ static uint32_t be32(const unsigned char *p)
 
 #define DAT_RECORD 28
 
+/* What IR_DbLoad needs of a version 2 irdb.dat: its blocks and its button names. */
+typedef struct {
+    uint32_t nblocks, nnames;
+    unsigned char *blocks;      /* 12 bytes a block: offset, packed size, size */
+    const char **names;
+} dat2;
+
+/* Makes room for `n` more devices (a power of two, as IR_DbAdd's XML reader grows it). */
+static bool room(ir_db *db, size_t n)
+{
+    size_t cap = 64;
+    while (cap < db->count + n + 1)
+        cap *= 2;
+    ir_db_device *d = realloc(db->devices, cap * sizeof *d);
+    if (d)
+        db->devices = d;
+    return d != NULL;
+}
+
+/* Version 2 (tools/irdb_harmony.py): `h` holds the version, the meta's packed size and size. */
+static int add_dat2(ir_db *db, FILE *f, const unsigned char *h)
+{
+    unsigned char nb[4];
+    uint32_t packed = be32(h + 4), size = be32(h + 8);
+    if (fread(nb, 1, 4, f) != 4 || !packed || packed > (64u << 20) || size < 20 || size > (64u << 20))
+        return -1;
+    uint32_t nblocks = be32(nb);
+    dat2 *x = nblocks && nblocks < 1000000 ? calloc(1, sizeof *x) : NULL;
+    unsigned char *z = x ? malloc(packed) : NULL, *m = z ? malloc(size + 1) : NULL;
+    if (x) x->blocks = malloc((size_t)nblocks * 12);
+    uLongf len = size;
+    bool ok = m && x->blocks && fread(x->blocks, 12, nblocks, f) == nblocks && fread(z, 1, packed, f) == packed &&
+              uncompress(m, &len, z, packed) == Z_OK && len == size;
+    free(z);
+    const char **cats = NULL, **makers = NULL;
+    uint32_t nc = 0, nm = 0, nn = 0, nd = 0, ns = 0;
+    if (ok) {
+        m[size] = 0;
+        nc = be32(m), nm = be32(m + 4), nn = be32(m + 8), nd = be32(m + 12), ns = be32(m + 16);
+        ok = nc && nc < 65536 && nm < 65536 && nn < 1000000 && nd && nd < 4000000 && ns < 4000000 &&
+             (cats = malloc(nc * sizeof *cats)) && (makers = malloc((nm + 1) * sizeof *makers)) &&
+             (x->names = malloc((nn + 1) * sizeof *x->names)) && room(db, nd);
+    }
+    const unsigned char *p = m + 20, *end = m + size;
+    for (uint32_t i = 0; ok && i < nc + nm + nn; i++) {   /* the names, one after another */
+        const char *s = (const char *)p;
+        p += strlen(s) + 1;
+        ok = p <= end;
+        if (i < nc) cats[i] = s;
+        else if (i < nc + nm) makers[i - nc] = s;
+        else x->names[i - nc - nm] = s;
+    }
+    const unsigned char *dev = p;
+    for (uint32_t i = 0; ok && i < nd; i++) {             /* skip to the code sets */
+        p += 10;
+        ok = p < end;
+        if (ok) p += strlen((const char *)p) + 1;
+    }
+    const unsigned char *sets = p;
+    ok = ok && (size_t)(end - sets) >= (size_t)ns * 8;
+    for (uint32_t i = 0; ok && i < nd; i++) {
+        uint32_t c = (uint32_t)dev[0] << 8 | dev[1], k = (uint32_t)dev[2] << 8 | dev[3], set = be32(dev + 4);
+        ok = c < nc && k < nm && set < ns && be32(sets + 8 * set) < nblocks;
+        if (!ok) break;
+        ir_db_device *e = &db->devices[db->count + i];
+        memset(e, 0, sizeof *e);
+        e->category = cats[c];
+        e->manufacturer = makers[k];
+        e->buttons = (uint32_t)dev[8] << 8 | dev[9];
+        e->name = (const char *)dev + 10;
+        e->file = db->file_count;
+        e->format = 2;
+        e->start = be32(sets + 8 * set);       /* its block */
+        e->end = be32(sets + 8 * set + 4);     /* where in the block */
+        dev += 10 + strlen(e->name) + 1;
+    }
+    free(cats);
+    free(makers);
+    if (ok && keep(db, (char *)m)) {
+        x->nblocks = nblocks;
+        x->nnames = nn;
+        db->extra[db->file_count] = x;
+        db->count += nd;
+        return 0;
+    }
+    if (!ok) free(m);
+    if (x) free(x->blocks), free(x->names);
+    free(x);
+    return -1;
+}
+
 /* irdb.dat's index (see ir_wii.h / ir_wiiu.h); `f` is past the magic. */
 static int add_dat(ir_db *db, FILE *f)
 {
     unsigned char h[12];
-    if (fread(h, 1, sizeof h, f) != sizeof h || be32(h) != 1)
+    if (fread(h, 1, sizeof h, f) != sizeof h)
+        return -1;
+    if (be32(h) == 2)
+        return add_dat2(db, f, h);
+    if (be32(h) != 1)
         return -1;
     uint32_t n = be32(h + 4), bytes = be32(h + 8);
     if (!n || n > 1000000 || !bytes || bytes > (16u << 20))
@@ -360,8 +455,11 @@ void IR_DbFree(ir_db *db)
         return;
     for (size_t i = 0; i < db->owned_count; i++)
         free(db->owned[i]);
-    for (int i = 0; i < db->file_count; i++)
+    for (int i = 0; i < db->file_count; i++) {
         free(db->files[i]);
+        dat2 *x = db->extra[i];
+        if (x) free(x->blocks), free(x->names), free(x);
+    }
     free(db->owned);
     free(db->devices);
     memset(db, 0, sizeof *db);
@@ -449,6 +547,65 @@ static bool parse_data(const char *tag, const char *text, ir_signal *s)
     return true;
 }
 
+static bool uvarint(const unsigned char **p, const unsigned char *end, uint32_t *v)
+{
+    *v = 0;
+    for (int shift = 0; *p < end && shift < 35; shift += 7) {
+        unsigned char c = *(*p)++;
+        *v |= (uint32_t)(c & 0x7F) << shift;
+        if (!(c & 0x80))
+            return true;
+    }
+    return false;
+}
+
+/* A version 2 device: inflate its block and read its code set (Pronto bursts, see tools/irdb_harmony.py). */
+static int load_dat2(const ir_db *db, const ir_db_device *d, ir_remote *remote)
+{
+    const dat2 *x = db->extra[d->file];
+    if (!x || d->start < 0 || (uint32_t)d->start >= x->nblocks)
+        return -1;
+    const unsigned char *b = x->blocks + 12 * d->start;
+    uint32_t at = be32(b), packed = be32(b + 4), size = be32(b + 8);
+    if (!packed || packed > DEVICE_MAX || !size || size > DEVICE_MAX || (uint32_t)d->end >= size)
+        return -1;
+    FILE *f = fopen(db->files[d->file], "rb");
+    unsigned char *z = f ? malloc(packed) : NULL, *raw = z ? malloc(size) : NULL;
+    uLongf len = size;
+    bool ok = raw && !fseek(f, at, SEEK_SET) && fread(z, 1, packed, f) == packed &&
+              uncompress(raw, &len, z, packed) == Z_OK && len == size;
+    if (f)
+        fclose(f);
+    free(z);
+    const unsigned char *p = raw + d->end, *end = raw + size;
+    uint32_t n = 0;
+    ok = ok && uvarint(&p, end, &n) && n && n < 65536 && (remote->signals = calloc(n, sizeof *remote->signals));
+    for (uint32_t i = 0; ok && i < n; i++) {
+        uint32_t name, freq, count, v;
+        ok = uvarint(&p, end, &name) && name < x->nnames && uvarint(&p, end, &freq) && freq && freq < 65536 &&
+             uvarint(&p, end, &count) && count && count <= 4096;
+        ir_signal *s = &remote->signals[i];
+        ok = ok && (s->timings = malloc(count * sizeof *s->timings));
+        if (!ok) break;
+        remote->count++;
+        double unit = freq * 0.241246; /* microseconds per carrier cycle, as in Pronto */
+        for (uint32_t k = 0; ok && k < count; k++) {
+            ok = uvarint(&p, end, &v);
+            s->timings[k] = (uint32_t)(v * unit + 0.5);
+        }
+        snprintf(s->name, sizeof s->name, "%s", x->names[name]);
+        s->protocol = IR_PROTO_RAW;
+        s->frequency = (uint32_t)(1000000.0 / unit + 0.5);
+        s->count = count;
+    }
+    free(raw);
+    if (!ok) {
+        IR_FreeRemote(remote);
+        return -1;
+    }
+    return 0;
+}
+
 int IR_DbLoad(const ir_db *db, size_t index, ir_remote *remote)
 {
     if (!remote)
@@ -457,6 +614,8 @@ int IR_DbLoad(const ir_db *db, size_t index, ir_remote *remote)
     if (!db || index >= db->count)
         return -1;
     const ir_db_device *d = &db->devices[index];
+    if (d->format == 2)
+        return load_dat2(db, d, remote);
     long size = d->end - d->start;
     if (size <= 0 || size > DEVICE_MAX || (d->format == 1 && (!d->size || d->size > DEVICE_MAX)))
         return -1;

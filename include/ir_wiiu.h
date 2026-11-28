@@ -86,8 +86,12 @@ const ir_signal *IR_FindSignal(const ir_remote *remote, const char *name);
 /* ---- The device database: remotes by manufacturer and category ----
  * IR_DbAdd takes two kinds of file:
  *
- * irdb.dat (tools/irdb_dat.c writes it from Flipper-IRDB): an index, then
- * every device as zlib-compressed Flipper .ir text. Big-endian:
+ * irdb.dat, version 2 (tools/irdb_harmony.py writes it from the Logitech
+ * Harmony IR archive): the devices, makers and categories in one zlib stream,
+ * and the code sets (shared between devices that have the same codes) packed
+ * into zlib blocks; the layout is in the tool. Version 1 (tools/irdb_dat.c,
+ * from Flipper-IRDB) is still read: an index, then every device as
+ * zlib-compressed Flipper .ir text. Big-endian:
  *   "IRDB", u32 version (1), u32 devices, u32 string bytes
  *   per device: u32 manufacturer, category, name (string offsets), buttons,
  *               data offset (from the file start), packed size, text size
@@ -106,7 +110,7 @@ typedef struct {
     const char *manufacturer, *category, *name;
     uint32_t buttons;
     int file;               /* which IR_DbAdd file */
-    int format;             /* 0 irdb.xml, 1 irdb.dat */
+    int format;             /* 0 irdb.xml, 1 irdb.dat, 2 irdb.dat version 2 */
     long start, end;        /* where the device is in that file */
     uint32_t size;          /* irdb.dat: its text unpacked */
 } ir_db_device;
@@ -119,6 +123,7 @@ typedef struct {
     size_t count;
     char **owned;           /* every string above, freed by IR_DbFree */
     size_t owned_count;
+    void *extra[IR_DB_MAX_FILES];   /* a version 2 irdb.dat's block list and button names */
 } ir_db;
 
 /* Adds a file's devices to `db` (zero it first). Call again for, say, a
