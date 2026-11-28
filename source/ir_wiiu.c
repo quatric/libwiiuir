@@ -82,7 +82,7 @@ int IR_SendTimings(uint32_t frequency, float duty_cycle,
     if (distance(rate, frequency) > frequency / 8)
         return -1; /* no bit rate near this carrier */
 
-    size_t n = ir_sir_encode(timings, count, rate, sir, sizeof sir);
+    size_t n = ir_sir_encode(timings, count, rate, frequency, sir, sizeof sir);
     if (!n)
         return -1;
 

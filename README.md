@@ -4,8 +4,12 @@ Send infrared remote codes (TV, AV receiver, set-top box...) from the Wii U
 GamePad's IR LED, built on wut. The Wii U port of
 [libwiiir](https://github.com/quatric/libwiiir), with the same calls.
 
-Based on [WiiIR](https://github.com/dakotath/WiiIR) by Dakota Thorpe, used with
+Based on [WiiIR](https://github.com/dakotath/WiiIR), SingIR and OptimizeIR by Dakota Thorpe, used with
 permission. See `NOTICE`.
+
+The GamePad's SIR bytes follow OptimizeIR's IR blaster (Dakota Thorpe): every mark a whole number of
+carrier cycles, each starting at its own absolute time in the frame, so rounding never adds up. Built with
+devkitPro's devkitPPC and [wut](https://github.com/devkitPro/wut).
 
 - Loads [Flipper-IRDB](https://github.com/Lucaslhm/Flipper-IRDB) `.ir` files
   as they are: parsed codes and raw captures

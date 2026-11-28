@@ -1,9 +1,9 @@
 libwiiir / libwiiuir
 Copyright 2026 quatric
 
-Based on WiiIR (https://github.com/dakotath/WiiIR) by Dakota Thorpe,
+Based on WiiIR (https://github.com/dakotath/WiiIR), SingIR and OptimizeIR by Dakota Thorpe,
 used here with permission.
-Copyright 2025 Dakota Thorpe
+Copyright 2025-2026 Dakota Thorpe
 
 Licensed under the Apache License, Version 2.0 (see LICENSE).
 
