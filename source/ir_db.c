@@ -218,10 +218,12 @@ static uint32_t be32(const unsigned char *p)
 
 #define DAT_RECORD 28
 
-/* What IR_DbLoad needs of a version 2 irdb.dat: its blocks and its button names. */
+#define DAT_CODES_PER_BLOCK 256
+
+/* What IR_DbLoad needs of a version 2 or 3 irdb.dat: its blocks and its button names. */
 typedef struct {
-    uint32_t nblocks, nnames;
-    unsigned char *blocks;      /* 12 bytes a block: offset, packed size, size */
+    uint32_t version, nblocks, ncodeblocks, nnames;
+    unsigned char *blocks;      /* 12 bytes a block (the set blocks, then version 3's code blocks): offset, packed size, size */
     const char **names;
 } dat2;
 
@@ -237,19 +239,20 @@ static bool room(ir_db *db, size_t n)
     return d != NULL;
 }
 
-/* Version 2 (tools/irdb_harmony.py): `h` holds the version, the meta's packed size and size. */
+/* Versions 2 and 3 (tools/irdb_harmony.py): `h` holds the version, the meta's packed size and size. */
 static int add_dat2(ir_db *db, FILE *f, const unsigned char *h)
 {
-    unsigned char nb[4];
-    uint32_t packed = be32(h + 4), size = be32(h + 8);
-    if (fread(nb, 1, 4, f) != 4 || !packed || packed > (64u << 20) || size < 20 || size > (64u << 20))
+    unsigned char nb[8];
+    uint32_t version = be32(h), packed = be32(h + 4), size = be32(h + 8);
+    if (fread(nb, 1, version == 3 ? 8 : 4, f) != (version == 3 ? 8u : 4u) || !packed || packed > (64u << 20) ||
+        size < 20 || size > (64u << 20))
         return -1;
-    uint32_t nblocks = be32(nb);
-    dat2 *x = nblocks && nblocks < 1000000 ? calloc(1, sizeof *x) : NULL;
+    uint32_t nblocks = be32(nb), ncode = version == 3 ? be32(nb + 4) : 0, all = nblocks + ncode;
+    dat2 *x = nblocks && nblocks < 1000000 && ncode < 1000000 && (version == 2 || ncode) ? calloc(1, sizeof *x) : NULL;
     unsigned char *z = x ? malloc(packed) : NULL, *m = z ? malloc(size + 1) : NULL;
-    if (x) x->blocks = malloc((size_t)nblocks * 12);
+    if (x) x->blocks = malloc((size_t)all * 12);
     uLongf len = size;
-    bool ok = m && x->blocks && fread(x->blocks, 12, nblocks, f) == nblocks && fread(z, 1, packed, f) == packed &&
+    bool ok = m && x->blocks && fread(x->blocks, 12, all, f) == all && fread(z, 1, packed, f) == packed &&
               uncompress(m, &len, z, packed) == Z_OK && len == size;
     free(z);
     const char **cats = NULL, **makers = NULL;
@@ -297,7 +300,9 @@ static int add_dat2(ir_db *db, FILE *f, const unsigned char *h)
     free(cats);
     free(makers);
     if (ok && keep(db, (char *)m)) {
+        x->version = version;
         x->nblocks = nblocks;
+        x->ncodeblocks = ncode;
         x->nnames = nn;
         db->extra[db->file_count] = x;
         db->count += nd;
@@ -315,7 +320,7 @@ static int add_dat(ir_db *db, FILE *f)
     unsigned char h[12];
     if (fread(h, 1, sizeof h, f) != sizeof h)
         return -1;
-    if (be32(h) == 2)
+    if (be32(h) == 2 || be32(h) == 3)
         return add_dat2(db, f, h);
     if (be32(h) != 1)
         return -1;
@@ -559,46 +564,99 @@ static bool uvarint(const unsigned char **p, const unsigned char *end, uint32_t 
     return false;
 }
 
-/* A version 2 device: inflate its block and read its code set (Pronto bursts, see tools/irdb_harmony.py). */
+/* Block `i` of a version 2 / 3 irdb.dat, inflated (malloc'd, its size in *size); NULL on failure. */
+static unsigned char *dat_block(FILE *f, const dat2 *x, uint32_t i, uint32_t *size)
+{
+    const unsigned char *b = x->blocks + 12 * i;
+    uint32_t at = be32(b), packed = be32(b + 4);
+    *size = be32(b + 8);
+    if (!packed || packed > DEVICE_MAX || !*size || *size > DEVICE_MAX)
+        return NULL;
+    unsigned char *z = f ? malloc(packed) : NULL, *raw = z ? malloc(*size) : NULL;
+    uLongf len = *size;
+    bool ok = raw && !fseek(f, at, SEEK_SET) && fread(z, 1, packed, f) == packed &&
+              uncompress(raw, &len, z, packed) == Z_OK && len == *size;
+    free(z);
+    if (!ok)
+        free(raw);
+    return ok ? raw : NULL;
+}
+
+/* One button's code (frequency word, timings count, timings) at *p, into `s` (NULL: just step over it). */
+static bool dat_code(const unsigned char **p, const unsigned char *end, ir_signal *s)
+{
+    uint32_t freq, count, v;
+    if (!uvarint(p, end, &freq) || !freq || freq >= 65536 || !uvarint(p, end, &count) || !count || count > 4096 ||
+        (s && !(s->timings = malloc(count * sizeof *s->timings))))
+        return false;
+    double unit = freq * 0.241246; /* microseconds per carrier cycle, as in Pronto */
+    for (uint32_t k = 0; k < count; k++) {
+        if (!uvarint(p, end, &v))
+            return false;
+        if (s)
+            s->timings[k] = (uint32_t)(v * unit + 0.5);
+    }
+    if (!s)
+        return true;
+    s->protocol = IR_PROTO_RAW;
+    s->frequency = (uint32_t)(1000000.0 / unit + 0.5);
+    s->count = count;
+    return true;
+}
+
+/* A version 2 / 3 device: its set's block, then (version 3) the code blocks its buttons use, each inflated once. */
 static int load_dat2(const ir_db *db, const ir_db_device *d, ir_remote *remote)
 {
     const dat2 *x = db->extra[d->file];
-    if (!x || d->start < 0 || (uint32_t)d->start >= x->nblocks)
-        return -1;
-    const unsigned char *b = x->blocks + 12 * d->start;
-    uint32_t at = be32(b), packed = be32(b + 4), size = be32(b + 8);
-    if (!packed || packed > DEVICE_MAX || !size || size > DEVICE_MAX || (uint32_t)d->end >= size)
-        return -1;
-    FILE *f = fopen(db->files[d->file], "rb");
-    unsigned char *z = f ? malloc(packed) : NULL, *raw = z ? malloc(size) : NULL;
-    uLongf len = size;
-    bool ok = raw && !fseek(f, at, SEEK_SET) && fread(z, 1, packed, f) == packed &&
-              uncompress(raw, &len, z, packed) == Z_OK && len == size;
-    if (f)
-        fclose(f);
-    free(z);
-    const unsigned char *p = raw + d->end, *end = raw + size;
-    uint32_t n = 0;
-    ok = ok && uvarint(&p, end, &n) && n && n < 65536 && (remote->signals = calloc(n, sizeof *remote->signals));
-    for (uint32_t i = 0; ok && i < n; i++) {
-        uint32_t name, freq, count, v;
-        ok = uvarint(&p, end, &name) && name < x->nnames && uvarint(&p, end, &freq) && freq && freq < 65536 &&
-             uvarint(&p, end, &count) && count && count <= 4096;
+    uint32_t size = 0, n = 0;
+    FILE *f = x && d->start >= 0 && (uint32_t)d->start < x->nblocks ? fopen(db->files[d->file], "rb") : NULL;
+    unsigned char *raw = f ? dat_block(f, x, d->start, &size) : NULL;
+    const unsigned char *p = raw ? raw + d->end : NULL, *end = raw + size;
+    bool ok = raw && (uint32_t)d->end < size && uvarint(&p, end, &n) && n && n < 65536 &&
+              (remote->signals = calloc(n, sizeof *remote->signals));
+    if (ok)
+        remote->count = n;          /* so a failure part way frees every signal */
+    uint32_t *code = ok && x->version == 3 ? malloc(n * sizeof *code) : NULL;
+    ok = ok && (x->version == 2 || code);
+    for (uint32_t i = 0, c = 0; ok && i < n; i++) {
+        uint32_t name, zz;
         ir_signal *s = &remote->signals[i];
-        ok = ok && (s->timings = malloc(count * sizeof *s->timings));
-        if (!ok) break;
-        remote->count++;
-        double unit = freq * 0.241246; /* microseconds per carrier cycle, as in Pronto */
-        for (uint32_t k = 0; ok && k < count; k++) {
-            ok = uvarint(&p, end, &v);
-            s->timings[k] = (uint32_t)(v * unit + 0.5);
+        ok = uvarint(&p, end, &name) && name < x->nnames;
+        if (ok && x->version == 3) {
+            ok = uvarint(&p, end, &zz);
+            c += zz & 1 ? ~(zz >> 1) : zz >> 1;      /* zigzag: the difference from the button before */
+            code[i] = c;
+            ok = ok && c / DAT_CODES_PER_BLOCK < x->ncodeblocks;
+        } else if (ok) {
+            ok = dat_code(&p, end, s);
         }
-        snprintf(s->name, sizeof s->name, "%s", x->names[name]);
-        s->protocol = IR_PROTO_RAW;
-        s->frequency = (uint32_t)(1000000.0 / unit + 0.5);
-        s->count = count;
+        if (ok)
+            snprintf(s->name, sizeof s->name, "%s", x->names[name]);
     }
     free(raw);
+    /* version 3: walk each code block the set uses once, filling every button whose code is in it */
+    for (uint32_t i = 0; ok && code && i < n; i++) {
+        if (remote->signals[i].timings)
+            continue;
+        uint32_t blk = code[i] / DAT_CODES_PER_BLOCK;
+        unsigned char *cb = dat_block(f, x, x->nblocks + blk, &size);
+        const unsigned char *q = cb, *qend = cb + size;
+        ok = cb != NULL;
+        for (uint32_t k = 0; ok && k < DAT_CODES_PER_BLOCK && q < qend; k++) {
+            const unsigned char *here = q;
+            ok = dat_code(&q, qend, NULL);          /* steps over code k */
+            for (uint32_t j = i; ok && j < n; j++)
+                if (code[j] == blk * DAT_CODES_PER_BLOCK + k && !remote->signals[j].timings) {
+                    const unsigned char *r = here;
+                    ok = dat_code(&r, qend, &remote->signals[j]);
+                }
+        }
+        ok = ok && remote->signals[i].timings;
+        free(cb);
+    }
+    free(code);
+    if (f)
+        fclose(f);
     if (!ok) {
         IR_FreeRemote(remote);
         return -1;

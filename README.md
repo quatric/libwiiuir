@@ -79,7 +79,7 @@ files as in libwiiir; change them in both.
 ## The device database (irdb.dat)
 
 The [Logitech Harmony IR archive](https://github.com/pickysysadmin/logitech-harmony-ir-archive) (CC0) in one file: 259,388 devices from 7,179 makers in 30
-categories, about 9.9 MB.
+categories, about 5.4 MB.
 
 ```sh
 make irdb HARMONY=path/to/logitech-harmony-ir-archive    # writes irdb.dat (python3)
@@ -87,11 +87,15 @@ make irdb HARMONY=path/to/logitech-harmony-ir-archive    # writes irdb.dat (pyth
 
 Harmony's device types become plain categories (TV, Amplifier, Satellite / TV
 box...). Devices that have the same codes (four in five) share one copy of
-them: the code sets are packed into zlib blocks of about 256 KB, and the
-index (categories, makers, models) is one more zlib stream, so opening the
-file reads the index and loading a remote inflates one block. Each button is
-its Pronto burst pairs (the first frame and two repeats; Sony codes three
-times). `tools/irdb_harmony.py` gives the layout. Reading it needs zlib
+them, and every distinct code (151,378 of about 2.1 million buttons) is
+stored once in a code table. The code sets, which only name each button's
+code, are packed into zlib blocks of about 32 KB, the code table into blocks
+of 256 codes, and the index (categories, makers, models) is one more zlib
+stream. Opening the file reads the index; loading a remote inflates its set's
+block and the few code blocks it uses. Each code is its Pronto burst pairs
+(the first frame and two repeats; Sony codes three times).
+`tools/irdb_harmony.py` gives the layout. Version 2 files (no code table)
+still load. Reading it needs zlib
 (`-lz`).
 
 The older version 1 file, from [Flipper-IRDB](https://github.com/Lucaslhm/Flipper-IRDB)
