@@ -140,3 +140,11 @@ database never has to fit in memory.
 ## License
 
 Apache License 2.0, see `LICENSE` and `NOTICE`.
+
+
+---
+
+## Contact
+
+- Email: quatricsoftware@gmail.com
+- Discord: https://discord.gg/GDsUqK498S
