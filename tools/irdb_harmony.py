@@ -32,6 +32,7 @@ the first sequence and the repeat one twice).
 Copyright 2026 quatric
 SPDX-License-Identifier: Apache-2.0
 """
+
 import json
 import os
 import re
@@ -41,16 +42,47 @@ import zlib
 
 # Harmony's device types as categories (several types become one category)
 TYPES = {
-    1: "TV", 2: "VCR", 3: "CD player", 4: "DVD player", 5: "Amplifier", 6: "Cassette deck",
-    7: "Projector", 8: "Computer", 9: "Game console", 10: "Computer", 11: "CD changer",
-    12: "Satellite / TV box", 13: "Monitor", 14: "Cable box", 15: "TV / VCR combo",
-    16: "Satellite / TV box", 18: "Recorder (PVR / DVR)", 19: "Audio", 20: "DAT deck",
-    21: "Mini hi-fi", 22: "Home theater", 23: "Game console", 24: "Lighting and home",
-    25: "DVD / VCR combo", 28: "Laserdisc", 29: "MiniDisc", 30: "HDMI switch",
-    32: "Home theater", 33: "Media player", 34: "DVD recorder", 35: "Media player",
-    36: "Tuner", 37: "TV / DVD combo", 38: "TV / VCR combo", 44: "Other",
-    45: "Fan and climate", 47: "DVD recorder", 48: "TV", 52: "Media player",
-    53: "Lighting and home", 59: "Fan and climate",
+    1: "TV",
+    2: "VCR",
+    3: "CD player",
+    4: "DVD player",
+    5: "Amplifier",
+    6: "Cassette deck",
+    7: "Projector",
+    8: "Computer",
+    9: "Game console",
+    10: "Computer",
+    11: "CD changer",
+    12: "Satellite / TV box",
+    13: "Monitor",
+    14: "Cable box",
+    15: "TV / VCR combo",
+    16: "Satellite / TV box",
+    18: "Recorder (PVR / DVR)",
+    19: "Audio",
+    20: "DAT deck",
+    21: "Mini hi-fi",
+    22: "Home theater",
+    23: "Game console",
+    24: "Lighting and home",
+    25: "DVD / VCR combo",
+    28: "Laserdisc",
+    29: "MiniDisc",
+    30: "HDMI switch",
+    32: "Home theater",
+    33: "Media player",
+    34: "DVD recorder",
+    35: "Media player",
+    36: "Tuner",
+    37: "TV / DVD combo",
+    38: "TV / VCR combo",
+    44: "Other",
+    45: "Fan and climate",
+    47: "DVD recorder",
+    48: "TV",
+    52: "Media player",
+    53: "Lighting and home",
+    59: "Fan and climate",
 }
 BLOCK = 32 * 1024
 CODES_PER_BLOCK = 256
@@ -75,7 +107,7 @@ def pronto_words(s, frames=1):
     once, rep = w[2] * 2, w[3] * 2
     if 4 + once + rep > len(w):
         return None
-    first, again = w[4:4 + once], w[4 + once:4 + once + rep]
+    first, again = w[4 : 4 + once], w[4 + once : 4 + once + rep]
     seq = first * frames + again * 2 if first else again * 3
     return (w[1], seq[:4096]) if seq else None
 
@@ -86,7 +118,7 @@ def clean(s):
 
 def main(root, out_path):
     makers_idx = json.load(open(os.path.join(root, "index.json")))
-    devices = []                      # (category, maker, model, codeset path)
+    devices = []  # (category, maker, model, codeset path)
     for m in makers_idx:
         d = os.path.join(root, "devices", m["s"])
         try:
@@ -117,7 +149,9 @@ def main(root, out_path):
         for c in cmds:
             name = clean(c.get("name"))[:31]
             # Sony sets want each code three times over
-            p = pronto_words(c.get("pronto"), 3 if "sony" in str(c.get("protocol", "")).lower() and not c.get("prontoRepeat") else 1)
+            p = pronto_words(
+                c.get("pronto"), 3 if "sony" in str(c.get("protocol", "")).lower() and not c.get("prontoRepeat") else 1
+            )
             if not name or not p or name.lower() in seen:
                 continue
             seen.add(name.lower())
@@ -149,7 +183,7 @@ def write_dat(out_path, devices, set_ids, sets, names):
             placed.add(s)
             order.append(s)
     codes, code_ids, set_blobs = [], {}, {}
-    for s in order:                   # number the codes as their sets come, so a set's codes sit together
+    for s in order:  # number the codes as their sets come, so a set's codes sit together
         blob, prev = bytearray(), 0
         varint(blob, len(sets[s]))
         for name, freq, t in sets[s]:
@@ -173,7 +207,7 @@ def write_dat(out_path, devices, set_ids, sets, names):
     code_blocks = []
     for i in range(0, len(codes), CODES_PER_BLOCK):
         cur = bytearray()
-        for freq, t in codes[i:i + CODES_PER_BLOCK]:
+        for freq, t in codes[i : i + CODES_PER_BLOCK]:
             varint(cur, freq)
             varint(cur, len(t))
             for v in t:
@@ -200,8 +234,10 @@ def write_dat(out_path, devices, set_ids, sets, names):
         at += len(z)
     with open(out_path, "wb") as f:
         f.write(head + table + zmeta + b"".join(zblocks))
-    print(f"{len(devices)} devices, {len(makers)} makers, {len(cats)} categories, {len(sets)} code sets, "
-          f"{len(codes)} codes, {len(names)} button names; {at} bytes")
+    print(
+        f"{len(devices)} devices, {len(makers)} makers, {len(cats)} categories, {len(sets)} code sets, "
+        f"{len(codes)} codes, {len(names)} button names; {at} bytes"
+    )
 
 
 if __name__ == "__main__":
