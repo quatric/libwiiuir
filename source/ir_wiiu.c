@@ -28,8 +28,8 @@ static const struct {
 };
 
 /* What one send carries after the request, packet header, size and crc8. */
-#define CHUNK (CCR_CDC_IRDA_DATA_TRANSFER_SIZE - sizeof(CCRCDCIrdaSendRequest) - \
-               sizeof(CCRCDCIrdaLargePacketHeader) - 2 - 1)
+#define CHUNK                                                                                                          \
+    (CCR_CDC_IRDA_DATA_TRANSFER_SIZE - sizeof(CCRCDCIrdaSendRequest) - sizeof(CCRCDCIrdaLargePacketHeader) - 2 - 1)
 
 /* shortcut: one set of buffers, so IR_SendTimings is not thread-safe; call it from one thread. */
 static uint8_t request[CCR_CDC_IRDA_DATA_TRANSFER_SIZE] __attribute__((aligned(0x40)));
@@ -44,8 +44,7 @@ static uint32_t distance(uint32_t a, uint32_t b)
 static int control(uint32_t size)
 {
     reply[0] = 0xFF;
-    if (CCRCDCPerIrdaControl(CCR_CDC_DESTINATION_DRC0, request, size, reply, 1) != 0)
-        return -1;
+    if (CCRCDCPerIrdaControl(CCR_CDC_DESTINATION_DRC0, request, size, reply, 1) != 0) return -1;
     return reply[0] == 0 ? 0 : -1;
 }
 
@@ -64,27 +63,21 @@ static int send_chunk(const uint8_t *data, uint32_t size)
     return control(CCR_CDC_IRDA_DATA_TRANSFER_SIZE);
 }
 
-int IR_SendTimings(uint32_t frequency, float duty_cycle,
-                   const uint32_t *timings, size_t count)
+int IR_SendTimings(uint32_t frequency, float duty_cycle, const uint32_t *timings, size_t count)
 {
     (void)duty_cycle; /* SIR pulses are 3/16 of a slot, whatever is asked */
-    if (!timings || !count)
-        return -1;
+    if (!timings || !count) return -1;
     uint32_t tail = count % 2 == 0 ? timings[--count] : 0;
-    if (!count)
-        return -1;
+    if (!count) return -1;
 
     size_t best = 0;
     for (size_t i = 1; i < sizeof rates / sizeof rates[0]; i++)
-        if (distance(rates[i].rate, frequency) < distance(rates[best].rate, frequency))
-            best = i;
+        if (distance(rates[i].rate, frequency) < distance(rates[best].rate, frequency)) best = i;
     uint32_t rate = rates[best].rate;
-    if (distance(rate, frequency) > frequency / 8)
-        return -1; /* no bit rate near this carrier */
+    if (distance(rate, frequency) > frequency / 8) return -1; /* no bit rate near this carrier */
 
     size_t n = ir_sir_encode(timings, count, rate, frequency, sir, sizeof sir);
-    if (!n)
-        return -1;
+    if (!n) return -1;
 
     memset(request, 0, sizeof request);
     CCRCDCIrdaConnectRequest *conn = (CCRCDCIrdaConnectRequest *)request;
@@ -94,8 +87,7 @@ int IR_SendTimings(uint32_t frequency, float duty_cycle,
     conn->receiveSize = sizeof(CCRCDCIrdaSmallPacketHeader) + 1;
     conn->targetId = 0;
     conn->type = CCR_IRDA_CONNECTION_ANY;
-    if (control(sizeof *conn))
-        return -2;
+    if (control(sizeof *conn)) return -2;
 
     int ret = 0;
     for (size_t at = 0; at < n && !ret; at += CHUNK)

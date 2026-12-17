@@ -42,8 +42,7 @@ static uint64_t pd_bits(size_t at, int len, uint32_t threshold, bool by_mark)
     uint64_t v = 0;
     for (int i = 0; i < len; i++) {
         uint32_t x = by_mark ? t[at + 2 + 2 * i] : t[at + 3 + 2 * i];
-        if (x > threshold)
-            v |= 1ull << i;
+        if (x > threshold) v |= 1ull << i;
     }
     return v;
 }
@@ -53,8 +52,7 @@ static int halves(size_t from, size_t n, uint32_t half, bool lead_space, bool *l
 {
     int k = 0;
     memset(lv, 0, max * sizeof *lv);
-    if (lead_space)
-        lv[k++] = false;
+    if (lead_space) lv[k++] = false;
     for (size_t i = from; i < n && k < max; i++) {
         int units = (t[i] + half / 2) / half;
         for (int u = 0; u < units && k < max; u++)
@@ -76,11 +74,9 @@ static int each_file(const char *path, const struct stat *st, int type, struct F
 {
     (void)st, (void)ftw;
     size_t len = strlen(path);
-    if (type != FTW_F || len < 3 || strcmp(path + len - 3, ".ir"))
-        return 0;
+    if (type != FTW_F || len < 3 || strcmp(path + len - 3, ".ir")) return 0;
     ir_remote r;
-    if (IR_LoadRemote(path, &r))
-        return 0;
+    if (IR_LoadRemote(path, &r)) return 0;
     files++;
     for (size_t i = 0; i < r.count; i++) {
         const ir_signal *s = &r.signals[i];
@@ -92,8 +88,7 @@ static int each_file(const char *path, const struct stat *st, int type, struct F
             dark++; /* broken capture in the database: every mark is 0 */
         } else if (!IR_Encode(s, big, 4096, NULL, NULL)) {
             failed++;
-            printf("cannot encode %s: %s (%s)\n", path, r.signals[i].name,
-                   IR_ProtocolName(r.signals[i].protocol));
+            printf("cannot encode %s: %s (%s)\n", path, r.signals[i].name, IR_ProtocolName(r.signals[i].protocol));
         }
     }
     IR_FreeRemote(&r);
@@ -317,8 +312,7 @@ int main(int argc, char **argv)
         for (int i = 1; i < argc; i++)
             assert(IR_DbAdd(&all, argv[i]) == 0);
         for (size_t i = 0; i < all.count; i++) {
-            if (IR_DbLoad(&all, i, &r) || r.count != all.devices[i].buttons)
-                bad++;
+            if (IR_DbLoad(&all, i, &r) || r.count != all.devices[i].buttons) bad++;
             buttons += r.count;
             IR_FreeRemote(&r);
         }
@@ -330,8 +324,7 @@ int main(int argc, char **argv)
     if (argc > 1) {
         nftw(argv[1], each_file, 16, FTW_PHYS);
         printf("%d files, %d signals, %d not encodable, %d with no marks\n", files, signals, failed, dark);
-        if (failed)
-            return 1;
+        if (failed) return 1;
     }
     puts("ok");
     return 0;
