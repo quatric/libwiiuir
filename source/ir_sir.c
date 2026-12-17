@@ -20,13 +20,10 @@
 
 #include "ir_platform.h"
 
-size_t ir_sir_encode(const uint32_t *timings, size_t count, uint32_t rate,
-                     uint32_t carrier, uint8_t *out, size_t max)
+size_t ir_sir_encode(const uint32_t *timings, size_t count, uint32_t rate, uint32_t carrier, uint8_t *out, size_t max)
 {
-    if (!timings || !count || !rate)
-        return 0;
-    if (!carrier)
-        carrier = rate;
+    if (!timings || !count || !rate) return 0;
+    if (!carrier) carrier = rate;
 
     /* the slots each mark covers: [start, start + cycles) */
     uint64_t at = 0, last = 0; /* microseconds from the frame's start; the end slot of the last mark */
@@ -34,17 +31,14 @@ size_t ir_sir_encode(const uint32_t *timings, size_t count, uint32_t rate,
         if (i % 2 == 0) {
             uint64_t start = (at * rate + 500000) / 1000000;
             uint64_t cycles = ((uint64_t)timings[i] * carrier + 500000) / 1000000;
-            if (start + cycles > last)
-                last = start + cycles;
+            if (start + cycles > last) last = start + cycles;
         }
         at += timings[i];
     }
     uint64_t total = (at * rate + 999999) / 1000000;
-    if (total < last)
-        total = last;
+    if (total < last) total = last;
     size_t bytes = (size_t)((total + 9) / 10);
-    if (!bytes || bytes > max)
-        return 0;
+    if (!bytes || bytes > max) return 0;
 
     memset(out, 0xFF, bytes); /* dark */
     at = 0;
@@ -54,8 +48,7 @@ size_t ir_sir_encode(const uint32_t *timings, size_t count, uint32_t rate,
             uint64_t cycles = ((uint64_t)timings[i] * carrier + 500000) / 1000000;
             for (uint64_t s = start; s < start + cycles; s++) {
                 unsigned k = (unsigned)(s % 10);
-                if (k >= 1 && k <= 8)
-                    out[s / 10] &= (uint8_t)~(1u << (k - 1)); /* lit */
+                if (k >= 1 && k <= 8) out[s / 10] &= (uint8_t)~(1u << (k - 1)); /* lit */
             }
         }
         at += timings[i];

@@ -40,13 +40,13 @@ typedef enum {
 } ir_protocol;
 
 typedef struct {
-    char name[32];          /* button name, e.g. "Power" */
+    char name[32]; /* button name, e.g. "Power" */
     ir_protocol protocol;
-    uint32_t address;       /* parsed protocols */
+    uint32_t address; /* parsed protocols */
     uint32_t command;
-    uint32_t frequency;     /* IR_PROTO_RAW: carrier in Hz (0 = 38000) */
-    float duty_cycle;       /* IR_PROTO_RAW: 0..1 (0 = 0.33) */
-    uint32_t *timings;      /* IR_PROTO_RAW: mark, space, mark... in microseconds */
+    uint32_t frequency; /* IR_PROTO_RAW: carrier in Hz (0 = 38000) */
+    float duty_cycle;   /* IR_PROTO_RAW: 0..1 (0 = 0.33) */
+    uint32_t *timings;  /* IR_PROTO_RAW: mark, space, mark... in microseconds */
     size_t count;
 } ir_signal;
 
@@ -68,12 +68,10 @@ int IR_ProtocolFromName(const char *name);
  * and ending with the gap a remote leaves before the next press.
  * Returns how many timings were written, 0 when the signal is invalid or does
  * not fit. RC5/RC6 flip their toggle bit on every call, like a real remote. */
-size_t IR_Encode(const ir_signal *signal, uint32_t *out, size_t max,
-                 uint32_t *frequency, float *duty_cycle);
+size_t IR_Encode(const ir_signal *signal, uint32_t *out, size_t max, uint32_t *frequency, float *duty_cycle);
 
 /* Pronto hex (learned 0000 codes) to timings. Returns the count, 0 on error. */
-size_t IR_ProntoToTimings(const uint16_t *pronto, size_t length,
-                          uint32_t *out, size_t max, uint32_t *frequency);
+size_t IR_ProntoToTimings(const uint16_t *pronto, size_t length, uint32_t *out, size_t max, uint32_t *frequency);
 
 /* Flipper .ir files ("Filetype: IR signals file"), parsed or raw signals.
  * Returns 0, or -1 when the file cannot be read or holds no signal. */
@@ -111,10 +109,10 @@ const ir_signal *IR_FindSignal(const ir_remote *remote, const char *name);
 typedef struct {
     const char *manufacturer, *category, *name;
     uint32_t buttons;
-    int file;               /* which IR_DbAdd file */
-    int format;             /* 0 irdb.xml, 1 irdb.dat, 2 irdb.dat version 2 or 3 */
-    long start, end;        /* where the device is in that file */
-    uint32_t size;          /* irdb.dat: its text unpacked */
+    int file;        /* which IR_DbAdd file */
+    int format;      /* 0 irdb.xml, 1 irdb.dat, 2 irdb.dat version 2 or 3 */
+    long start, end; /* where the device is in that file */
+    uint32_t size;   /* irdb.dat: its text unpacked */
 } ir_db_device;
 
 #define IR_DB_MAX_FILES 4
@@ -123,9 +121,9 @@ typedef struct {
     int file_count;
     ir_db_device *devices;
     size_t count;
-    char **owned;           /* every string above, freed by IR_DbFree */
+    char **owned; /* every string above, freed by IR_DbFree */
     size_t owned_count;
-    void *extra[IR_DB_MAX_FILES];   /* a version 2 / 3 irdb.dat's block list and button names */
+    void *extra[IR_DB_MAX_FILES]; /* a version 2 / 3 irdb.dat's block list and button names */
 } ir_db;
 
 /* Adds a file's devices to `db` (zero it first). Call again for, say, a
@@ -146,8 +144,7 @@ int IR_Send(const ir_signal *signal);
 int IR_SendRepeat(const ir_signal *signal);
 int IR_SendCode(ir_protocol protocol, uint32_t address, uint32_t command);
 int IR_SendPronto(const uint16_t *pronto, size_t length);
-int IR_SendTimings(uint32_t frequency, float duty_cycle,
-                   const uint32_t *timings, size_t count);
+int IR_SendTimings(uint32_t frequency, float duty_cycle, const uint32_t *timings, size_t count);
 
 #ifdef __cplusplus
 }

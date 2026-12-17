@@ -18,7 +18,7 @@
 
 #include "ir_platform.h"
 
-#define CHUNK 65536
+#define CHUNK      65536
 #define DEVICE_MAX (16 << 20) /* a sane size for one <DeviceEntry> */
 
 /* A window over a file (or a buffer, f == NULL) that tags are read from. */
@@ -33,15 +33,13 @@ typedef struct {
 static bool avail(reader *r, size_t need)
 {
     while (r->len - r->pos < need) {
-        if (!r->f)
-            return false;
+        if (!r->f) return false;
         memmove(r->buf, r->buf + r->pos, r->len - r->pos);
         r->base += r->pos;
         r->len -= r->pos;
         r->pos = 0;
         size_t got = fread(r->buf + r->len, 1, CHUNK - r->len, r->f);
-        if (!got)
-            return false;
+        if (!got) return false;
         r->len += got;
     }
     return true;
@@ -53,8 +51,7 @@ static bool next_tag(reader *r, char *tag, size_t max, long *start, long *end)
 {
     for (;;) {
         for (;;) {
-            if (!avail(r, 1))
-                return false;
+            if (!avail(r, 1)) return false;
             char *lt = memchr(r->buf + r->pos, '<', r->len - r->pos);
             if (lt) {
                 r->pos = lt - r->buf;
@@ -66,10 +63,8 @@ static bool next_tag(reader *r, char *tag, size_t max, long *start, long *end)
         if (avail(r, 4) && !memcmp(r->buf + r->pos, "<!--", 4)) {
             r->pos += 4;
             for (;;) {
-                if (!avail(r, 3))
-                    return false;
-                if (!memcmp(r->buf + r->pos, "-->", 3))
-                    break;
+                if (!avail(r, 3)) return false;
+                if (!memcmp(r->buf + r->pos, "-->", 3)) break;
                 r->pos++;
             }
             r->pos += 3;
@@ -79,19 +74,16 @@ static bool next_tag(reader *r, char *tag, size_t max, long *start, long *end)
         size_t n = 0;
         char quote = 0;
         for (;;) {
-            if (!avail(r, 1))
-                return false;
+            if (!avail(r, 1)) return false;
             char c = r->buf[r->pos++];
             if (quote) {
-                if (c == quote)
-                    quote = 0;
+                if (c == quote) quote = 0;
             } else if (c == '"' || c == '\'') {
                 quote = c;
             } else if (c == '>') {
                 break;
             }
-            if (n + 1 < max)
-                tag[n++] = c;
+            if (n + 1 < max) tag[n++] = c;
         }
         tag[n] = 0;
         *end = r->base + r->pos;
@@ -108,7 +100,10 @@ static bool is(const char *tag, const char *name)
 /* XML text with its entities resolved, into out (cut to size). */
 static void decode(const char *s, size_t len, char *out, size_t size)
 {
-    static const struct { const char *name; char c; } ent[] = {
+    static const struct {
+        const char *name;
+        char c;
+    } ent[] = {
         {"amp;", '&'}, {"lt;", '<'}, {"gt;", '>'}, {"quot;", '"'}, {"apos;", '\''},
     };
     size_t n = 0;
@@ -150,8 +145,7 @@ static void decode(const char *s, size_t len, char *out, size_t size)
                 done = true;
             }
         }
-        if (!done)
-            out[n++] = s[i++];
+        if (!done) out[n++] = s[i++];
     }
     out[n] = 0;
 }
@@ -171,19 +165,16 @@ static bool attr(const char *tag, const char *key, char *out, size_t size)
         size_t nlen = p - name;
         while (isspace((unsigned char)*p))
             p++;
-        if (*p != '=')
-            return false;
+        if (*p != '=') return false;
         p++;
         while (isspace((unsigned char)*p))
             p++;
         char q = *p;
-        if (q != '"' && q != '\'')
-            return false;
+        if (q != '"' && q != '\'') return false;
         const char *v = ++p;
         while (*p && *p != q)
             p++;
-        if (!*p)
-            return false;
+        if (!*p) return false;
         if (nlen == strlen(key) && !strncmp(name, key, nlen)) {
             decode(v, p - v, out, size);
             return true;
@@ -197,12 +188,10 @@ static char *keep(ir_db *db, char *p)
 {
     if (p && (db->owned_count & (db->owned_count - 1)) == 0) { /* grow at powers of two */
         char **o = realloc(db->owned, (db->owned_count ? db->owned_count * 2 : 16) * sizeof *o);
-        if (!o)
-            return free(p), NULL;
+        if (!o) return free(p), NULL;
         db->owned = o;
     }
-    if (p)
-        db->owned[db->owned_count++] = p;
+    if (p) db->owned[db->owned_count++] = p;
     return p;
 }
 
@@ -216,14 +205,15 @@ static uint32_t be32(const unsigned char *p)
     return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3];
 }
 
-#define DAT_RECORD 28
+#define DAT_RECORD          28
 
 #define DAT_CODES_PER_BLOCK 256
 
 /* What IR_DbLoad needs of a version 2 or 3 irdb.dat: its blocks and its button names. */
 typedef struct {
     uint32_t version, nblocks, ncodeblocks, nnames;
-    unsigned char *blocks;      /* 12 bytes a block (the set blocks, then version 3's code blocks): offset, packed size, size */
+    unsigned char
+        *blocks; /* 12 bytes a block (the set blocks, then version 3's code blocks): offset, packed size, size */
     const char **names;
 } dat2;
 
@@ -234,8 +224,7 @@ static bool room(ir_db *db, size_t n)
     while (cap < db->count + n + 1)
         cap *= 2;
     ir_db_device *d = realloc(db->devices, cap * sizeof *d);
-    if (d)
-        db->devices = d;
+    if (d) db->devices = d;
     return d != NULL;
 }
 
@@ -265,16 +254,19 @@ static int add_dat2(ir_db *db, FILE *f, const unsigned char *h)
              (x->names = malloc((nn + 1) * sizeof *x->names)) && room(db, nd);
     }
     const unsigned char *p = m + 20, *end = m + size;
-    for (uint32_t i = 0; ok && i < nc + nm + nn; i++) {   /* the names, one after another */
+    for (uint32_t i = 0; ok && i < nc + nm + nn; i++) { /* the names, one after another */
         const char *s = (const char *)p;
         p += strlen(s) + 1;
         ok = p <= end;
-        if (i < nc) cats[i] = s;
-        else if (i < nc + nm) makers[i - nc] = s;
-        else x->names[i - nc - nm] = s;
+        if (i < nc)
+            cats[i] = s;
+        else if (i < nc + nm)
+            makers[i - nc] = s;
+        else
+            x->names[i - nc - nm] = s;
     }
     const unsigned char *dev = p;
-    for (uint32_t i = 0; ok && i < nd; i++) {             /* skip to the code sets */
+    for (uint32_t i = 0; ok && i < nd; i++) { /* skip to the code sets */
         p += 10;
         ok = p < end;
         if (ok) p += strlen((const char *)p) + 1;
@@ -293,8 +285,8 @@ static int add_dat2(ir_db *db, FILE *f, const unsigned char *h)
         e->name = (const char *)dev + 10;
         e->file = db->file_count;
         e->format = 2;
-        e->start = be32(sets + 8 * set);       /* its block */
-        e->end = be32(sets + 8 * set + 4);     /* where in the block */
+        e->start = be32(sets + 8 * set);   /* its block */
+        e->end = be32(sets + 8 * set + 4); /* where in the block */
         dev += 10 + strlen(e->name) + 1;
     }
     free(cats);
@@ -318,23 +310,18 @@ static int add_dat2(ir_db *db, FILE *f, const unsigned char *h)
 static int add_dat(ir_db *db, FILE *f)
 {
     unsigned char h[12];
-    if (fread(h, 1, sizeof h, f) != sizeof h)
-        return -1;
-    if (be32(h) == 2 || be32(h) == 3)
-        return add_dat2(db, f, h);
-    if (be32(h) != 1)
-        return -1;
+    if (fread(h, 1, sizeof h, f) != sizeof h) return -1;
+    if (be32(h) == 2 || be32(h) == 3) return add_dat2(db, f, h);
+    if (be32(h) != 1) return -1;
     uint32_t n = be32(h + 4), bytes = be32(h + 8);
-    if (!n || n > 1000000 || !bytes || bytes > (16u << 20))
-        return -1;
+    if (!n || n > 1000000 || !bytes || bytes > (16u << 20)) return -1;
     unsigned char *rec = malloc((size_t)n * DAT_RECORD);
     char *strs = malloc(bytes + 1);
     size_t cap = 64;
     while (cap < db->count + n + 1) /* a power of two, as IR_DbAdd's XML reader grows it */
         cap *= 2;
     ir_db_device *d = rec && strs ? realloc(db->devices, cap * sizeof *d) : NULL;
-    if (d)
-        db->devices = d;
+    if (d) db->devices = d;
     if (!d || fread(rec, DAT_RECORD, n, f) != n || fread(strs, 1, bytes, f) != bytes) {
         free(rec);
         free(strs);
@@ -361,25 +348,21 @@ static int add_dat(ir_db *db, FILE *f)
         e->size = be32(r + 24);
     }
     free(rec);
-    if (!keep(db, strs))
-        return -1;
+    if (!keep(db, strs)) return -1;
     db->count += n;
     return 0;
 }
 
 int IR_DbAdd(ir_db *db, const char *path)
 {
-    if (!db || !path || db->file_count >= IR_DB_MAX_FILES)
-        return -1;
+    if (!db || !path || db->file_count >= IR_DB_MAX_FILES) return -1;
     FILE *f = fopen(path, "rb");
-    if (!f)
-        return -1;
+    if (!f) return -1;
     char magic[4];
     if (fread(magic, 1, 4, f) == 4 && !memcmp(magic, "IRDB", 4)) {
         int ret = add_dat(db, f);
         fclose(f);
-        if (ret || !(db->files[db->file_count] = strdup(path)))
-            return -1;
+        if (ret || !(db->files[db->file_count] = strdup(path))) return -1;
         db->file_count++;
         return 0;
     }
@@ -397,8 +380,7 @@ int IR_DbAdd(ir_db *db, const char *path)
         size_t c = 0;
         while (c < ncats && cats[c] != db->devices[i].category)
             c++;
-        if (c == ncats && ncats < 256)
-            cats[ncats++] = db->devices[i].category;
+        if (c == ncats && ncats < 256) cats[ncats++] = db->devices[i].category;
     }
 
     char tag[1024], val[256];
@@ -415,14 +397,12 @@ int IR_DbAdd(ir_db *db, const char *path)
             memset(&cur, 0, sizeof cur);
             cur.manufacturer = maker ? maker : (maker = own(db, "Unknown"));
             cur.name = own(db, attr(tag, "name", val, sizeof val) ? val : "Unnamed");
-            if (!attr(tag, "category", val, sizeof val) || !val[0])
-                strcpy(val, "Other");
+            if (!attr(tag, "category", val, sizeof val) || !val[0]) strcpy(val, "Other");
             size_t c = 0;
             while (c < ncats && strcasecmp(cats[c], val))
                 c++;
             cur.category = c < ncats ? cats[c] : own(db, val);
-            if (c == ncats && ncats < 256 && cur.category)
-                cats[ncats++] = cur.category;
+            if (c == ncats && ncats < 256 && cur.category) cats[ncats++] = cur.category;
             cur.file = db->file_count;
             cur.start = start;
             err = !cur.manufacturer || !cur.name || !cur.category;
@@ -456,8 +436,7 @@ int IR_DbAdd(ir_db *db, const char *path)
 
 void IR_DbFree(ir_db *db)
 {
-    if (!db)
-        return;
+    if (!db) return;
     for (size_t i = 0; i < db->owned_count; i++)
         free(db->owned[i]);
     for (int i = 0; i < db->file_count; i++) {
@@ -488,15 +467,13 @@ static long numbers(const char *s, int base, uint32_t **out)
     for (const char *p = s; *p;) {
         while (isspace((unsigned char)*p))
             p++;
-        if (!*p)
-            break;
+        if (!*p) break;
         n++;
         while (*p && !isspace((unsigned char)*p))
             p++;
     }
     *out = n ? malloc(n * sizeof **out) : NULL;
-    if (n && !*out)
-        return -1;
+    if (n && !*out) return -1;
     char *end;
     for (long i = 0; i < n; i++, s = end)
         (*out)[i] = strtoul(s, &end, base);
@@ -521,8 +498,7 @@ static bool parse_data(const char *tag, const char *text, ir_signal *s)
     if (!strncasecmp(text, "RAW:", 4)) {
         uint32_t *words;
         long n = numbers(text + 4, 16, &words);
-        if (n < 4)
-            return free(words), false;
+        if (n < 4) return free(words), false;
         uint16_t *pronto = malloc(n * sizeof *pronto);
         s->timings = malloc(n * sizeof *s->timings);
         for (long i = 0; pronto && i < n; i++)
@@ -535,8 +511,7 @@ static bool parse_data(const char *tag, const char *text, ir_signal *s)
         return s->count > 0;
     }
     const char *colon = strchr(text, ':');
-    if (!colon || colon - text >= 16)
-        return false;
+    if (!colon || colon - text >= 16) return false;
     char name[16];
     memcpy(name, text, colon - text);
     name[colon - text] = 0;
@@ -545,8 +520,7 @@ static bool parse_data(const char *tag, const char *text, ir_signal *s)
     s->address = strtoul(colon + 1, &end, 0);
     while (isspace((unsigned char)*end))
         end++;
-    if (proto < 0 || proto == IR_PROTO_RAW || *end != ',')
-        return false;
+    if (proto < 0 || proto == IR_PROTO_RAW || *end != ',') return false;
     s->command = strtoul(end + 1, NULL, 0);
     s->protocol = (ir_protocol)proto;
     return true;
@@ -558,8 +532,7 @@ static bool uvarint(const unsigned char **p, const unsigned char *end, uint32_t 
     for (int shift = 0; *p < end && shift < 35; shift += 7) {
         unsigned char c = *(*p)++;
         *v |= (uint32_t)(c & 0x7F) << shift;
-        if (!(c & 0x80))
-            return true;
+        if (!(c & 0x80)) return true;
     }
     return false;
 }
@@ -570,15 +543,13 @@ static unsigned char *dat_block(FILE *f, const dat2 *x, uint32_t i, uint32_t *si
     const unsigned char *b = x->blocks + 12 * i;
     uint32_t at = be32(b), packed = be32(b + 4);
     *size = be32(b + 8);
-    if (!packed || packed > DEVICE_MAX || !*size || *size > DEVICE_MAX)
-        return NULL;
+    if (!packed || packed > DEVICE_MAX || !*size || *size > DEVICE_MAX) return NULL;
     unsigned char *z = f ? malloc(packed) : NULL, *raw = z ? malloc(*size) : NULL;
     uLongf len = *size;
     bool ok = raw && !fseek(f, at, SEEK_SET) && fread(z, 1, packed, f) == packed &&
               uncompress(raw, &len, z, packed) == Z_OK && len == *size;
     free(z);
-    if (!ok)
-        free(raw);
+    if (!ok) free(raw);
     return ok ? raw : NULL;
 }
 
@@ -591,13 +562,10 @@ static bool dat_code(const unsigned char **p, const unsigned char *end, ir_signa
         return false;
     double unit = freq * 0.241246; /* microseconds per carrier cycle, as in Pronto */
     for (uint32_t k = 0; k < count; k++) {
-        if (!uvarint(p, end, &v))
-            return false;
-        if (s)
-            s->timings[k] = (uint32_t)(v * unit + 0.5);
+        if (!uvarint(p, end, &v)) return false;
+        if (s) s->timings[k] = (uint32_t)(v * unit + 0.5);
     }
-    if (!s)
-        return true;
+    if (!s) return true;
     s->protocol = IR_PROTO_RAW;
     s->frequency = (uint32_t)(1000000.0 / unit + 0.5);
     s->count = count;
@@ -614,8 +582,7 @@ static int load_dat2(const ir_db *db, const ir_db_device *d, ir_remote *remote)
     const unsigned char *p = raw ? raw + d->end : NULL, *end = raw + size;
     bool ok = raw && (uint32_t)d->end < size && uvarint(&p, end, &n) && n && n < 65536 &&
               (remote->signals = calloc(n, sizeof *remote->signals));
-    if (ok)
-        remote->count = n;          /* so a failure part way frees every signal */
+    if (ok) remote->count = n; /* so a failure part way frees every signal */
     uint32_t *code = ok && x->version == 3 ? malloc(n * sizeof *code) : NULL;
     ok = ok && (x->version == 2 || code);
     for (uint32_t i = 0, c = 0; ok && i < n; i++) {
@@ -624,27 +591,25 @@ static int load_dat2(const ir_db *db, const ir_db_device *d, ir_remote *remote)
         ok = uvarint(&p, end, &name) && name < x->nnames;
         if (ok && x->version == 3) {
             ok = uvarint(&p, end, &zz);
-            c += zz & 1 ? ~(zz >> 1) : zz >> 1;      /* zigzag: the difference from the button before */
+            c += zz & 1 ? ~(zz >> 1) : zz >> 1; /* zigzag: the difference from the button before */
             code[i] = c;
             ok = ok && c / DAT_CODES_PER_BLOCK < x->ncodeblocks;
         } else if (ok) {
             ok = dat_code(&p, end, s);
         }
-        if (ok)
-            snprintf(s->name, sizeof s->name, "%s", x->names[name]);
+        if (ok) snprintf(s->name, sizeof s->name, "%s", x->names[name]);
     }
     free(raw);
     /* version 3: walk each code block the set uses once, filling every button whose code is in it */
     for (uint32_t i = 0; ok && code && i < n; i++) {
-        if (remote->signals[i].timings)
-            continue;
+        if (remote->signals[i].timings) continue;
         uint32_t blk = code[i] / DAT_CODES_PER_BLOCK;
         unsigned char *cb = dat_block(f, x, x->nblocks + blk, &size);
         const unsigned char *q = cb, *qend = cb + size;
         ok = cb != NULL;
         for (uint32_t k = 0; ok && k < DAT_CODES_PER_BLOCK && q < qend; k++) {
             const unsigned char *here = q;
-            ok = dat_code(&q, qend, NULL);          /* steps over code k */
+            ok = dat_code(&q, qend, NULL); /* steps over code k */
             for (uint32_t j = i; ok && j < n; j++)
                 if (code[j] == blk * DAT_CODES_PER_BLOCK + k && !remote->signals[j].timings) {
                     const unsigned char *r = here;
@@ -655,8 +620,7 @@ static int load_dat2(const ir_db *db, const ir_db_device *d, ir_remote *remote)
         free(cb);
     }
     free(code);
-    if (f)
-        fclose(f);
+    if (f) fclose(f);
     if (!ok) {
         IR_FreeRemote(remote);
         return -1;
@@ -666,22 +630,17 @@ static int load_dat2(const ir_db *db, const ir_db_device *d, ir_remote *remote)
 
 int IR_DbLoad(const ir_db *db, size_t index, ir_remote *remote)
 {
-    if (!remote)
-        return -1;
+    if (!remote) return -1;
     memset(remote, 0, sizeof *remote);
-    if (!db || index >= db->count)
-        return -1;
+    if (!db || index >= db->count) return -1;
     const ir_db_device *d = &db->devices[index];
-    if (d->format == 2)
-        return load_dat2(db, d, remote);
+    if (d->format == 2) return load_dat2(db, d, remote);
     long size = d->end - d->start;
-    if (size <= 0 || size > DEVICE_MAX || (d->format == 1 && (!d->size || d->size > DEVICE_MAX)))
-        return -1;
+    if (size <= 0 || size > DEVICE_MAX || (d->format == 1 && (!d->size || d->size > DEVICE_MAX))) return -1;
     FILE *f = fopen(db->files[d->file], "rb");
     char *data = f ? malloc(size) : NULL;
     bool ok = data && !fseek(f, d->start, SEEK_SET) && fread(data, 1, size, f) == (size_t)size;
-    if (f)
-        fclose(f);
+    if (f) fclose(f);
     if (!ok) {
         free(data);
         return -1;
@@ -691,8 +650,7 @@ int IR_DbLoad(const ir_db *db, size_t index, ir_remote *remote)
         char *text = malloc(len + 1);
         ok = text && uncompress((Bytef *)text, &len, (const Bytef *)data, size) == Z_OK && len == d->size;
         free(data);
-        if (ok)
-            text[len] = 0;
+        if (ok) text[len] = 0;
         int ret = ok ? IR_ParseRemote(text, remote) : -1;
         free(text);
         return ret;
@@ -705,8 +663,7 @@ int IR_DbLoad(const ir_db *db, size_t index, ir_remote *remote)
     bool in_button = false, have = false, err = false;
     while (!err && next_tag(&r, tag, sizeof tag, &start, &end)) {
         if (is(tag, "ButtonEntry")) {
-            if (have)
-                free(cur.timings);
+            if (have) free(cur.timings);
             memset(&cur, 0, sizeof cur);
             attr(tag, "name", cur.name, sizeof cur.name);
             in_button = true;
@@ -721,8 +678,7 @@ int IR_DbLoad(const ir_db *db, size_t index, ir_remote *remote)
                 break;
             }
             decode(r.buf + r.pos, len, text, len + 1);
-            if (have)
-                free(cur.timings);
+            if (have) free(cur.timings);
             cur.timings = NULL;
             have = parse_data(tag, text, &cur);
             if (!have) {
@@ -746,8 +702,7 @@ int IR_DbLoad(const ir_db *db, size_t index, ir_remote *remote)
             have = false;
         }
     }
-    if (have)
-        free(cur.timings);
+    if (have) free(cur.timings);
     free(text);
     free(data);
     if (err || !remote->count) {

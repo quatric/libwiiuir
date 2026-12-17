@@ -26,8 +26,7 @@ typedef struct {
  * same; a leading space is dropped. */
 static void put(tbuf *b, bool mark, uint32_t us)
 {
-    if (!us || (b->n == 0 && !mark))
-        return;
+    if (!us || (b->n == 0 && !mark)) return;
     if ((b->n % 2 == 0) != mark) {
         b->out[b->n - 1] += us;
         return;
@@ -54,13 +53,13 @@ typedef struct {
     int repeats;
 } pd_timing;
 
-static const pd_timing NEC      = {9000, 4500, 560, 1690, 560, 560, 560, 110000, 4000, 1};
-static const pd_timing SAMSUNG  = {4500, 4500, 550, 1650, 550, 550, 550, 108000, 4000, 1};
+static const pd_timing NEC = {9000, 4500, 560, 1690, 560, 560, 560, 110000, 4000, 1};
+static const pd_timing SAMSUNG = {4500, 4500, 550, 1650, 550, 550, 550, 108000, 4000, 1};
 static const pd_timing KASEIKYO = {3456, 1728, 432, 1296, 432, 432, 432, 130000, 4000, 1};
-static const pd_timing RCA      = {4000, 4000, 500, 2000, 500, 1000, 500, 0, 8000, 1};
-static const pd_timing PIONEER  = {8500, 4225, 500, 1500, 500, 500, 500, 0, 26000, 2};
-static const pd_timing SIRC     = {2400, 600, 1200, 600, 600, 600, 0, 45000, 10000, 3};
-static const pd_timing JVC      = {8400, 4200, 526, 1574, 526, 524, 526, 60000, 4000, 1};
+static const pd_timing RCA = {4000, 4000, 500, 2000, 500, 1000, 500, 0, 8000, 1};
+static const pd_timing PIONEER = {8500, 4225, 500, 1500, 500, 500, 500, 0, 26000, 2};
+static const pd_timing SIRC = {2400, 600, 1200, 600, 600, 600, 0, 45000, 10000, 3};
+static const pd_timing JVC = {8400, 4200, 526, 1574, 526, 524, 526, 60000, 4000, 1};
 
 /* Pulse distance / pulse width frames, bits sent LSB first. */
 static void pulses(tbuf *b, const pd_timing *t, uint64_t bits, int len)
@@ -93,8 +92,8 @@ static bool rc5_toggle, rc6_toggle;
 static bool repeating; /* IR_SendRepeat: use the toggle bit of the last send again */
 
 static const char *const names[IR_PROTO_COUNT] = {
-    "NEC", "NECext", "NEC42", "NEC42ext", "Samsung32", "RC5", "RC5X", "RC6",
-    "SIRC", "SIRC15", "SIRC20", "Kaseikyo", "RCA", "Pioneer", "JVC", "RAW",
+    "NEC",  "NECext", "NEC42",  "NEC42ext", "Samsung32", "RC5",     "RC5X", "RC6",
+    "SIRC", "SIRC15", "SIRC20", "Kaseikyo", "RCA",       "Pioneer", "JVC",  "RAW",
 };
 
 const char *IR_ProtocolName(ir_protocol protocol)
@@ -105,16 +104,13 @@ const char *IR_ProtocolName(ir_protocol protocol)
 int IR_ProtocolFromName(const char *name)
 {
     for (int i = 0; name && i < IR_PROTO_COUNT; i++)
-        if (!strcasecmp(name, names[i]))
-            return i;
+        if (!strcasecmp(name, names[i])) return i;
     return -1;
 }
 
-size_t IR_Encode(const ir_signal *s, uint32_t *out, size_t max,
-                 uint32_t *frequency, float *duty_cycle)
+size_t IR_Encode(const ir_signal *s, uint32_t *out, size_t max, uint32_t *frequency, float *duty_cycle)
 {
-    if (!s || !out || !max)
-        return 0;
+    if (!s || !out || !max) return 0;
     tbuf b = {out, max, 0, false};
     uint32_t freq = 38000;
     float duty = 0.33f;
@@ -128,8 +124,9 @@ size_t IR_Encode(const ir_signal *s, uint32_t *out, size_t max,
         pulses(&b, &NEC, (a & 0xFFFF) | (c & 0xFFFF) << 16, 32);
         break;
     case IR_PROTO_NEC42:
-        pulses(&b, &NEC, (a & 0x1FFF) | (uint64_t)(~a & 0x1FFF) << 13 |
-                         (uint64_t)(c & 0xFF) << 26 | (uint64_t)(~c & 0xFF) << 34, 42);
+        pulses(&b, &NEC,
+               (a & 0x1FFF) | (uint64_t)(~a & 0x1FFF) << 13 | (uint64_t)(c & 0xFF) << 26 | (uint64_t)(~c & 0xFF) << 34,
+               42);
         break;
     case IR_PROTO_NEC42EXT:
         pulses(&b, &NEC, (a & 0x3FFFFFF) | (uint64_t)(c & 0xFFFF) << 26, 42);
@@ -184,8 +181,7 @@ size_t IR_Encode(const ir_signal *s, uint32_t *out, size_t max,
         bool toggle = repeating ? !rc5_toggle : rc5_toggle;
         manchester(&b, 1u << 13 | field << 12 | toggle << 11 | (a & 0x1F) << 6 | (c & 0x3F), 14, 889, false);
         put(&b, false, 27000);
-        if (!repeating)
-            rc5_toggle = !rc5_toggle;
+        if (!repeating) rc5_toggle = !rc5_toggle;
         break;
     }
     case IR_PROTO_RC6:
@@ -197,16 +193,12 @@ size_t IR_Encode(const ir_signal *s, uint32_t *out, size_t max,
         manchester(&b, repeating ? !rc6_toggle : rc6_toggle, 1, 889, true);
         manchester(&b, (a & 0xFF) << 8 | (c & 0xFF), 16, 444, true);
         put(&b, false, 27000);
-        if (!repeating)
-            rc6_toggle = !rc6_toggle;
+        if (!repeating) rc6_toggle = !rc6_toggle;
         break;
     case IR_PROTO_RAW:
-        if (!s->timings)
-            return 0;
-        if (s->frequency)
-            freq = s->frequency;
-        if (s->duty_cycle > 0.0f && s->duty_cycle < 1.0f)
-            duty = s->duty_cycle;
+        if (!s->timings) return 0;
+        if (s->frequency) freq = s->frequency;
+        if (s->duty_cycle > 0.0f && s->duty_cycle < 1.0f) duty = s->duty_cycle;
         for (size_t i = 0; i < s->count; i++)
             put(&b, i % 2 == 0, s->timings[i]);
         break;
@@ -214,40 +206,31 @@ size_t IR_Encode(const ir_signal *s, uint32_t *out, size_t max,
         return 0;
     }
 
-    if (b.full)
-        return 0;
-    if (frequency)
-        *frequency = freq;
-    if (duty_cycle)
-        *duty_cycle = duty;
+    if (b.full) return 0;
+    if (frequency) *frequency = freq;
+    if (duty_cycle) *duty_cycle = duty;
     return b.n;
 }
 
-size_t IR_ProntoToTimings(const uint16_t *pronto, size_t length,
-                          uint32_t *out, size_t max, uint32_t *frequency)
+size_t IR_ProntoToTimings(const uint16_t *pronto, size_t length, uint32_t *out, size_t max, uint32_t *frequency)
 {
     /* 0000 (learned, modulated), frequency code, once pairs, repeat pairs */
-    if (!pronto || length < 4 || pronto[0] != 0x0000 || !pronto[1])
-        return 0;
+    if (!pronto || length < 4 || pronto[0] != 0x0000 || !pronto[1]) return 0;
     size_t pairs = (size_t)pronto[2] + pronto[3];
-    if (!pairs || length < 4 + 2 * pairs || 2 * pairs > max)
-        return 0;
+    if (!pairs || length < 4 + 2 * pairs || 2 * pairs > max) return 0;
     double unit = pronto[1] * 0.241246; /* microseconds per carrier cycle */
     for (size_t i = 0; i < 2 * pairs; i++)
         out[i] = (uint32_t)(pronto[4 + i] * unit + 0.5);
-    if (frequency)
-        *frequency = (uint32_t)(1000000.0 / unit + 0.5);
+    if (frequency) *frequency = (uint32_t)(1000000.0 / unit + 0.5);
     return 2 * pairs;
 }
 
 int IR_Send(const ir_signal *signal)
 {
-    if (!signal)
-        return -1;
+    if (!signal) return -1;
     if (signal->protocol == IR_PROTO_RAW)
         return IR_SendTimings(signal->frequency ? signal->frequency : 38000,
-                              signal->duty_cycle > 0.0f ? signal->duty_cycle : 0.33f,
-                              signal->timings, signal->count);
+                              signal->duty_cycle > 0.0f ? signal->duty_cycle : 0.33f, signal->timings, signal->count);
     uint32_t t[IR_MAX_TIMINGS], freq;
     float duty;
     size_t n = IR_Encode(signal, t, IR_MAX_TIMINGS, &freq, &duty);
