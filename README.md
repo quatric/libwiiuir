@@ -148,3 +148,7 @@ Apache License 2.0, see `LICENSE` and `NOTICE`.
 
 - Email: quatricsoftware@gmail.com
 - Discord: https://discord.gg/GDsUqK498S
+
+---
+
+More open-source projects from [quatric software](https://quatricsoftware.com/).
