@@ -29,7 +29,7 @@ index, and its code's number as the difference from the button before's
 timings count, then each timing in carrier periods (the Pronto burst pairs:
 the first sequence and the repeat one twice).
 
-Copyright 2026 quatric
+Copyright 2026-2027 quatric
 SPDX-License-Identifier: Apache-2.0
 """
 

@@ -1,7 +1,7 @@
 /*
  * Host test of the IrDA SIR carrier bytes.
  *
- * Copyright 2026 quatric
+ * Copyright 2026-2027 quatric
  * SPDX-License-Identifier: Apache-2.0
  */
 #include <assert.h>

@@ -5,7 +5,7 @@
  *
  * Based on WiiIR by Dakota Thorpe, used with permission.
  * Copyright 2025 Dakota Thorpe
- * Copyright 2026 quatric
+ * Copyright 2026-2027 quatric
  * SPDX-License-Identifier: Apache-2.0
  */
 #include <ctype.h>

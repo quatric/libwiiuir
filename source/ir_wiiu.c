@@ -7,7 +7,7 @@
  * whose bit rates include 36000 and 38400: ir_sir.c turns the timings into
  * bytes that make the carrier at those rates.
  *
- * Copyright 2026 quatric
+ * Copyright 2026-2027 quatric
  * SPDX-License-Identifier: Apache-2.0
  */
 #include <string.h>

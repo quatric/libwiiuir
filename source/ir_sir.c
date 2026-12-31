@@ -13,7 +13,7 @@
  * slot of its absolute time in the frame, so rounding never adds up from one
  * mark to the next; the spaces take up the rest.
  *
- * Copyright 2026 quatric
+ * Copyright 2026-2027 quatric
  * SPDX-License-Identifier: Apache-2.0
  */
 #include <string.h>

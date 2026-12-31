@@ -4,7 +4,7 @@
  *   make test                          the checks below
  *   build/ir_test path/to/Flipper-IRDB also loads and encodes every .ir file
  *
- * Copyright 2026 quatric
+ * Copyright 2026-2027 quatric
  * SPDX-License-Identifier: Apache-2.0
  */
 #define _XOPEN_SOURCE 700

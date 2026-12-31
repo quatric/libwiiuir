@@ -2,7 +2,7 @@
  * Reader for Flipper Zero .ir files, the format of Flipper-IRDB.
  * Shared, unchanged, between libwiiir and libwiiuir.
  *
- * Copyright 2026 quatric
+ * Copyright 2026-2027 quatric
  * SPDX-License-Identifier: Apache-2.0
  */
 #include <ctype.h>

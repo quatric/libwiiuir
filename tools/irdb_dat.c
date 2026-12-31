@@ -7,7 +7,7 @@
  * the device's name. _Converted_ (remotes converted from other databases) is
  * filed under the category "Converted", by the folder holding each file.
  *
- * Copyright 2026 quatric
+ * Copyright 2026-2027 quatric
  * SPDX-License-Identifier: Apache-2.0
  */
 #define _XOPEN_SOURCE 700
